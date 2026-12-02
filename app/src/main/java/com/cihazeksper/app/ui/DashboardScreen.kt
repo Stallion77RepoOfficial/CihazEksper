@@ -2,14 +2,15 @@ package com.cihazeksper.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -18,39 +19,40 @@ import com.cihazeksper.app.data.model.DeviceSnapshot
 import com.cihazeksper.app.ui.theme.*
 
 @Composable
-fun DashboardScreen(snapshot: DeviceSnapshot) {
-    var statusMessage by remember {
-        mutableStateOf("Hafta 2 Acilis Ekrani Hazir — Test modulleri Hafta 3 ve 4'te aktif edilecek.")
+fun DashboardScreen(
+    snapshot: DeviceSnapshot,
+    completedTestCount: Int,
+    savedHistoryCount: Int,
+    onStartQuickFlow: () -> Unit,
+    onOpenScreenTest: () -> Unit,
+    onOpenBatteryTest: () -> Unit,
+    onOpenAudioTest: () -> Unit,
+    onOpenSensorTest: () -> Unit,
+    onOpenReport: () -> Unit,
+    onOpenHistory: () -> Unit
+) {
+    var infoBanner by remember {
+        mutableStateOf("Hafta 3 Aktif: Ekran, Batarya/Şarj, Hoparlör/Mikrofon/Titreşim, Tüm Sensörler ve Offline SQLite Rapor çalışıyor.")
     }
 
-    Scaffold(
-        containerColor = NavyBg
-    ) { padding ->
+    Scaffold(containerColor = NavyBg) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Ust Baslik + Offline Rozeti (Persona 1: Mert)
+            // Ust Baslik + Offline Rozeti
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text(
-                        text = "CihazEksper",
-                        color = TextPrimary,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "2. El Telefon Donanım Ekspertizi",
-                        color = TextMuted,
-                        fontSize = 12.sp
-                    )
+                    Text("CihazEksper", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("2. El Telefon Donanım Ekspertizi", color = TextMuted, fontSize = 12.sp)
                 }
                 Surface(
                     color = AccentGreen.copy(alpha = 0.16f),
@@ -66,120 +68,127 @@ fun DashboardScreen(snapshot: DeviceSnapshot) {
                 }
             }
 
-            // Cihaz Ozet Karti (Gerçek offline donanim verisi)
+            // Cihaz Ozet Karti
             Card(
                 colors = CardDefaults.cardColors(containerColor = CardBg),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = snapshot.deviceModel,
-                        color = TextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = snapshot.androidVersion,
-                        color = TextMuted,
-                        fontSize = 12.sp
-                    )
+                    Text(snapshot.deviceModel, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(snapshot.androidVersion, color = TextMuted, fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         InfoPill("RAM", snapshot.totalRamGb)
-                        InfoPill("CPU", "${snapshot.cpuCores} Çekirdek")
+                        InfoPill("CPU", "${snapshot.cpuCores} Çek.")
                         InfoPill("Sensör", "${snapshot.sensorCount} Adet")
-                        InfoPill("Pil", "${snapshot.batteryTempC}°C")
+                        InfoPill("Pil", "%${snapshot.batteryLevelPct} • ${snapshot.batteryTempC}°C")
                     }
                 }
             }
 
-            // Ana CTA Butonu (Persona 1: 2 Dakikalik Hizli Ekspertiz)
+            // 2 Dk Hizli Ekspertiz Baslat
             Button(
-                onClick = {
-                    statusMessage = "Hızlı Ekspertiz akışı Hafta 3'te (Ekran + Sensörler) bağlanacak."
-                },
+                onClick = onStartQuickFlow,
                 colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
+                modifier = Modifier.fillMaxWidth().height(54.dp)
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, tint = NavyBg)
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "2 DK HIZLI EKSPERTİZ BAŞLAT",
-                    color = NavyBg,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
+                Text("2 DK HIZLI EKSPERTİZ BAŞLAT", color = NavyBg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
+
+            // Aktif Hafta 3 Test Modulleri
+            Text("Aktif Donanım Testleri (Hafta 3)", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ModuleCard(
+                    title = "Ekran & Dokunmatik",
+                    subtitle = "Ölü piksel + Grid + Multi",
+                    icon = Icons.Default.Smartphone,
+                    active = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenScreenTest
+                )
+                ModuleCard(
+                    title = "Batarya & Şarj",
+                    subtitle = "Soket, Voltaj, Akım, °C",
+                    icon = Icons.Default.BatteryChargingFull,
+                    active = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenBatteryTest
                 )
             }
 
-            // 4 Modul Karti (Persona 2 & 3: Hakan & Selin)
-            Text(
-                text = "Test Modülleri",
-                color = TextPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ModuleCard(
-                    title = "Ekran & Dokunmatik",
-                    subtitle = "Ölü piksel + Grid (H3)",
-                    icon = Icons.Default.Smartphone,
+                    title = "Hoparlör & Ses",
+                    subtitle = "Stereo, Mikrofon, Titreşim",
+                    icon = Icons.Default.VolumeUp,
+                    active = true,
                     modifier = Modifier.weight(1f),
-                    onClick = { statusMessage = "Ekran testi modülü Hafta 3'te eklenecek." }
+                    onClick = onOpenAudioTest
                 )
                 ModuleCard(
                     title = "Tüm Sensörler",
-                    subtitle = "İvme, Jiro, Işık (H3)",
+                    subtitle = "İvme, Jiro, Pusula, Işık",
                     icon = Icons.Default.Sensors,
+                    active = true,
                     modifier = Modifier.weight(1f),
-                    onClick = { statusMessage = "Sensör testleri Hafta 3'te eklenecek." }
+                    onClick = onOpenSensorTest
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            // Rapor & Gecmis
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ModuleCard(
+                    title = "Ekspertiz Raporu",
+                    subtitle = "$completedTestCount test sonucu hazır",
+                    icon = Icons.Default.Assessment,
+                    active = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenReport
+                )
+                ModuleCard(
+                    title = "Geçmiş (Offline)",
+                    subtitle = "$savedHistoryCount kayıtlı rapor",
+                    icon = Icons.Default.History,
+                    active = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenHistory
+                )
+            }
+
+            // Hafta 4 Cekirdek Ozellik 2 Kartlari
+            Text("Hafta 4 Modülleri (Çekirdek Özellik 2)", color = TextMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ModuleCard(
                     title = "CPU / GPU / RAM",
-                    subtitle = "Stres & Isınma (H4)",
+                    subtitle = "Stres & Throttling (H4)",
                     icon = Icons.Default.Speed,
+                    active = false,
                     modifier = Modifier.weight(1f),
-                    onClick = { statusMessage = "CPU/GPU/RAM stres testi Hafta 4'te eklenecek." }
+                    onClick = { infoBanner = "CPU/GPU/RAM stres ve ısınma testi kılavuza göre Hafta 4'te (Çekirdek Özellik 2) eklenecek." }
                 )
                 ModuleCard(
-                    title = "IMEI & Rapor",
-                    subtitle = "Luhn + BTK + Skor (H4)",
+                    title = "IMEI & Kamera",
+                    subtitle = "Luhn + BTK + Flaş (H4)",
                     icon = Icons.Default.VerifiedUser,
+                    active = false,
                     modifier = Modifier.weight(1f),
-                    onClick = { statusMessage = "IMEI Luhn + BTK kontrolü Hafta 4'te eklenecek." }
+                    onClick = { infoBanner = "IMEI Luhn/BTK kontrolü ve Kamera/Bağlantı testleri Hafta 4'te eklenecek." }
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
-
-            // Durum Cubugu
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(CardBg, RoundedCornerShape(10.dp))
                     .padding(12.dp)
             ) {
-                Text(
-                    text = statusMessage,
-                    color = TextMuted,
-                    fontSize = 12.sp
-                )
+                Text(text = infoBanner, color = TextMuted, fontSize = 11.5.sp)
             }
         }
     }
@@ -189,7 +198,7 @@ fun DashboardScreen(snapshot: DeviceSnapshot) {
 private fun InfoPill(label: String, value: String) {
     Column(horizontalAlignment = Alignment.Start) {
         Text(text = label, color = TextMuted, fontSize = 11.sp)
-        Text(text = value, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(text = value, color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -198,6 +207,7 @@ private fun ModuleCard(
     title: String,
     subtitle: String,
     icon: ImageVector,
+    active: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -205,18 +215,21 @@ private fun ModuleCard(
         onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = CardBg),
         shape = RoundedCornerShape(12.dp),
-        modifier = modifier.height(96.dp)
+        modifier = modifier.height(92.dp)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp),
+            modifier = Modifier.fillMaxSize().padding(12.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(icon, contentDescription = title, tint = AccentBlue, modifier = Modifier.size(22.dp))
+            Icon(
+                icon,
+                contentDescription = title,
+                tint = if (active) AccentBlue else TextMuted,
+                modifier = Modifier.size(22.dp)
+            )
             Column {
-                Text(text = title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text(text = subtitle, color = TextMuted, fontSize = 11.sp)
+                Text(text = title, color = if (active) TextPrimary else TextMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(text = subtitle, color = TextMuted, fontSize = 10.5.sp, maxLines = 1)
             }
         }
     }
