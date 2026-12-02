@@ -1,21 +1,22 @@
 package com.cihazeksper.app.data.model
 
 /**
- * Hafta 2 — Offline Room veri modeli taslagi.
- * Hafta 3'te @Entity / @Dao anotasyonlariyla Room veritabanina baglanacaktir.
+ * Hafta 3 — Offline SQLite veri modelleri (inspections, test_results, device_snapshots).
  */
-enum class TestCategory {
-    SCREEN,
-    SENSOR,
-    STRESS,
-    IMEI
+enum class TestCategory(val displayName: String) {
+    SCREEN("Ekran & Dokunmatik"),
+    BATTERY("Batarya & Şarj Soketi"),
+    AUDIO("Hoparlör, Mikrofon & Titreşim"),
+    SENSOR("Donanım Sensörleri"),
+    STRESS("CPU / GPU / RAM Stres"),
+    IMEI("IMEI Doğrulama")
 }
 
-enum class TestStatus {
-    PENDING,
-    PASS,
-    WARN,
-    FAIL
+enum class TestStatus(val label: String) {
+    PENDING("Bekliyor"),
+    PASS("Geçti"),
+    WARN("Uyarı"),
+    FAIL("Sorunlu")
 }
 
 data class Inspection(
@@ -32,12 +33,17 @@ data class Inspection(
 
 data class TestResult(
     val id: Long = 0L,
-    val inspectionId: Long,
+    val inspectionId: Long = 0L,
     val category: TestCategory,
     val testName: String,
     val status: TestStatus,
     val measuredValue: String,
-    val durationMs: Long
+    val durationMs: Long = 0L
+)
+
+data class InspectionWithResults(
+    val inspection: Inspection,
+    val results: List<TestResult>
 )
 
 data class DeviceSnapshot(
@@ -47,5 +53,6 @@ data class DeviceSnapshot(
     val cpuCores: Int,
     val sensorCount: Int,
     val batteryTempC: Float,
+    val batteryLevelPct: Int = 0,
     val isOfflineReady: Boolean = true
 )
