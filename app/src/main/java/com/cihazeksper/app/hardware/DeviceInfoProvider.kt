@@ -12,7 +12,8 @@ import com.cihazeksper.app.data.model.DeviceSnapshot
 import java.util.Locale
 
 /**
- * Acilis ekraninda gosterilen temel cihaz ozetini tamamen offline okur.
+ * Temel cihaz ozetini (model, RAM, CPU, sensor sayisi, pil seviyesi ve sicakligi)
+ * tamamen offline okur.
  */
 object DeviceInfoProvider {
 
@@ -33,6 +34,9 @@ object DeviceInfoProvider {
         val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val rawTemp = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
         val tempC = rawTemp / 10f
+        val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val pct = if (level >= 0 && scale > 0) (level * 100) / scale else 0
 
         return DeviceSnapshot(
             deviceModel = model,
@@ -41,6 +45,7 @@ object DeviceInfoProvider {
             cpuCores = cpuCores,
             sensorCount = sensorCount,
             batteryTempC = tempC,
+            batteryLevelPct = pct,
             isOfflineReady = true
         )
     }
