@@ -5,13 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Power
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,6 +25,7 @@ import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
 import com.cihazeksper.app.ui.theme.*
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 private data class LiveBatteryState(
@@ -39,6 +41,14 @@ private data class LiveBatteryState(
     val technology: String = "-"
 )
 
+private enum class SocketStep {
+    INIT,
+    WAIT_PLUG_IN,
+    WAIT_UNPLUG,
+    WAIT_REPLUG,
+    COMPLETED
+}
+
 @Composable
 fun BatteryChargingTestScreen(
     onBack: () -> Unit,
@@ -47,9 +57,10 @@ fun BatteryChargingTestScreen(
 ) {
     val context = LocalContext.current
     var state by remember { mutableStateOf(LiveBatteryState()) }
-    var socketStateTransitions by remember { mutableStateOf(0) }
-    var lastPluggedFlag by remember { mutableStateOf<Boolean?>(null) }
-    var recordedStatus by remember { mutableStateOf(TestStatus.PENDING) }
+    var step by remember { mutableStateOf(SocketStep.INIT) }
+    var startedPlugged by remember { mutableStateOf(false) }
+    var detectedChargeType by remember { mutableStateOf("Kablo") }
+    var finishedRecorded by remember { mutableStateOf(false) }
 
     DisposableEffect(context) {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
@@ -77,10 +88,27 @@ fun BatteryChargingTestScreen(
                     else -> "Kablo Takılı Değil"
                 }
                 val isPluggedNow = plugged != 0
-                if (lastPluggedFlag != null && lastPluggedFlag != isPluggedNow) {
-                    socketStateTransitions += 1
+                if (isPluggedNow) detectedChargeType = pluggedText
+
+                // Otomatik Tak -> Cikar (veya takili basladiysa Cikar -> Tak) durum makinesi
+                when (step) {
+                    SocketStep.INIT -> {
+                        startedPlugged = isPluggedNow
+                        step = if (isPluggedNow) SocketStep.WAIT_UNPLUG else SocketStep.WAIT_PLUG_IN
+                    }
+                    SocketStep.WAIT_PLUG_IN -> {
+                        if (isPluggedNow) step = SocketStep.WAIT_UNPLUG
+                    }
+                    SocketStep.WAIT_UNPLUG -> {
+                        if (!isPluggedNow) {
+                            step = if (startedPlugged) SocketStep.WAIT_REPLUG else SocketStep.COMPLETED
+                        }
+                    }
+                    SocketStep.WAIT_REPLUG -> {
+                        if (isPluggedNow) step = SocketStep.COMPLETED
+                    }
+                    SocketStep.COMPLETED -> Unit
                 }
-                lastPluggedFlag = isPluggedNow
 
                 val healthInt = intent.getIntExtra(BatteryManager.EXTRA_HEALTH, -1)
                 val healthText = when (healthInt) {
@@ -122,6 +150,45 @@ fun BatteryChargingTestScreen(
 
     val tempWarning = state.tempC >= 42.0f
 
+    // Otomatik tamamlandiginda sonucu kaydet ve hizli akistaysa otomatik sonraki teste gec
+    LaunchedEffect(step) {
+        if (step == SocketStep.COMPLETED && !finishedRecorded) {
+            finishedRecorded = true
+            val autoStatus = when {
+                !state.isHealthy -> TestStatus.FAIL
+                tempWarning -> TestStatus.WARN
+                else -> TestStatus.PASS
+            }
+            onResultRecorded(
+                TestResult(
+                    category = TestCategory.BATTERY,
+                    testName = "Batarya & Şarj Soketi (Otomatik)",
+                    status = autoStatus,
+                    measuredValue = "Tak-Çıkar OK ($detectedChargeType) • %${state.levelPct} • ${state.tempC}°C • ${state.voltageMv}mV"
+                )
+            )
+            if (onNextInFlow != null) {
+                delay(1300L)
+                onNextInFlow()
+            }
+        }
+    }
+
+    val instructionTitle = when (step) {
+        SocketStep.INIT -> "Soket durumu okunuyor..."
+        SocketStep.WAIT_PLUG_IN -> "ADIM 1/2: Şarj Kablosunu TAKIN"
+        SocketStep.WAIT_UNPLUG -> if (startedPlugged) "ADIM 1/2: Şarj Kablosunu ÇIKARIN" else "ADIM 2/2: Şimdi Kabloyu ÇIKARIN"
+        SocketStep.WAIT_REPLUG -> "ADIM 2/2: Şimdi Kabloyu Tekrar TAKIN"
+        SocketStep.COMPLETED -> "✓ Şarj Soketi & Batarya Doğrulandı!"
+    }
+    val instructionSub = when (step) {
+        SocketStep.WAIT_PLUG_IN -> "Şarj kablosunu sokete taktığınız anda sistem otomatik algılayacaktır."
+        SocketStep.WAIT_UNPLUG -> if (startedPlugged) "Kablo takılı görünüyor; soketi test etmek için önce çıkarın." else "✓ Kablo algılandı ($detectedChargeType)! Şimdi çıkarıp temassızlığı doğrulayın."
+        SocketStep.WAIT_REPLUG -> "✓ Çıkarma algılandı! Şimdi tekrar takarak şarj akışını doğrulayın."
+        SocketStep.COMPLETED -> if (onNextInFlow != null) "Otomatik kaydedildi, sonraki teste geçiliyor..." else "Test otomatik olarak Geçti şeklinde kaydedildi."
+        SocketStep.INIT -> ""
+    }
+
     Scaffold(containerColor = NavyBg) { padding ->
         Column(
             modifier = Modifier
@@ -135,12 +202,42 @@ fun BatteryChargingTestScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = TextPrimary)
                 }
                 Column {
-                    Text("Batarya & Şarj Soketi Testi", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                    Text("Canlı soket algılama, voltaj, akım ve sıcaklık", color = TextMuted, fontSize = 12.sp)
+                    Text("Batarya & Şarj Soketi", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    Text("Otomatik tak-çıkar doğrulama, voltaj ve sıcaklık", color = TextMuted, fontSize = 12.sp)
                 }
             }
 
-            // Canli Batarya Kartı
+            // Otomatik Yonlendirme Karti
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = if (step == SocketStep.COMPLETED) AccentGreen.copy(alpha = 0.18f) else AccentBlue.copy(alpha = 0.16f)
+                ),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        if (step == SocketStep.COMPLETED) Icons.Default.CheckCircle else Icons.Default.Power,
+                        contentDescription = null,
+                        tint = if (step == SocketStep.COMPLETED) AccentGreen else AccentBlue,
+                        modifier = Modifier.size(34.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            instructionTitle,
+                            color = if (step == SocketStep.COMPLETED) AccentGreen else TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(instructionSub, color = TextMuted, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            // Canli Batarya Olcumleri
             Card(colors = CardDefaults.cardColors(containerColor = CardBg), shape = RoundedCornerShape(14.dp)) {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -148,11 +245,11 @@ fun BatteryChargingTestScreen(
                             Icons.Default.BatteryChargingFull,
                             contentDescription = null,
                             tint = if (state.isPlugged) AccentGreen else AccentBlue,
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(30.dp)
                         )
                         Column {
-                            Text("%${state.levelPct} — ${state.statusText}", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            Text("Soket: ${state.pluggedText}", color = if (state.isPlugged) AccentGreen else TextMuted, fontSize = 13.sp)
+                            Text("%${state.levelPct} — ${state.statusText}", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text("Bağlantı: ${state.pluggedText}", color = if (state.isPlugged) AccentGreen else TextMuted, fontSize = 13.sp)
                         }
                     }
 
@@ -162,78 +259,40 @@ fun BatteryChargingTestScreen(
                     MetricRow("Pil Sıcaklığı", String.format(Locale.US, "%.1f °C", state.tempC), if (tempWarning) AccentRed else TextPrimary)
                     MetricRow("Voltaj", "${state.voltageMv} mV", TextPrimary)
                     MetricRow("Anlık Akım", "${state.currentMa} mA", AccentBlue)
-                    MetricRow("Pil Teknolojisi", state.technology, TextMuted)
-                }
-            }
-
-            // Soket Tak-Cikar Dogrulama Karti
-            Card(colors = CardDefaults.cardColors(containerColor = CardBg), shape = RoundedCornerShape(14.dp)) {
-                Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Şarj Soketi Temassızlık Kontrolü", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        if (socketStateTransitions > 0)
-                            "✓ Kablo tak-çıkar değişimi algılandı ($socketStateTransitions kez). Soket tepki veriyor."
-                        else
-                            "Şarj kablosunu sokete takıp hafifçe oynatarak bağlantının kopup kopmadığını kontrol edin.",
-                        color = if (socketStateTransitions > 0) AccentGreen else TextMuted,
-                        fontSize = 12.sp
-                    )
+                    MetricRow("Teknoloji", state.technology, TextMuted)
                 }
             }
 
             Spacer(modifier = Modifier.weight(1f))
 
-            Text("Test Sonucunu Kaydet (Mevcut: ${recordedStatus.label})", color = TextMuted, fontSize = 12.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(
+            if (step != SocketStep.COMPLETED) {
+                // Yalnizca donanim bozuksa / kablo yoksa kacis butonu
+                OutlinedButton(
                     onClick = {
-                        val st = if (!state.isHealthy || tempWarning) TestStatus.WARN else TestStatus.PASS
-                        recordedStatus = st
+                        finishedRecorded = true
                         onResultRecorded(
                             TestResult(
                                 category = TestCategory.BATTERY,
-                                testName = "Batarya & Şarj Soketi",
-                                status = st,
-                                measuredValue = "%${state.levelPct}, ${state.tempC}°C, ${state.voltageMv}mV, ${state.pluggedText}"
-                            )
-                        )
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = null, tint = NavyBg)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Sağlam / Kaydet", color = NavyBg, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-                Button(
-                    onClick = {
-                        recordedStatus = TestStatus.FAIL
-                        onResultRecorded(
-                            TestResult(
-                                category = TestCategory.BATTERY,
-                                testName = "Batarya & Şarj Soketi",
+                                testName = "Batarya & Şarj Soketi (Otomatik)",
                                 status = TestStatus.FAIL,
-                                measuredValue = "Soket/pil sorunu (${state.tempC}°C, ${state.pluggedText})"
+                                measuredValue = "Şarj soketi algılanamadı/atlandı (${state.tempC}°C, ${state.voltageMv}mV)"
                             )
                         )
+                        if (onNextInFlow != null) onNextInFlow() else onBack()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
-                    modifier = Modifier.weight(1f)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = null, tint = TextPrimary)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Soket/Pil Sorunlu", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("Soket Algılamıyor / Kablo Yok — Sorunlu İşaretle & Geç", color = AccentAmber, fontSize = 12.sp)
                 }
-            }
-
-            if (onNextInFlow != null) {
+            } else if (onNextInFlow == null) {
                 Button(
-                    onClick = onNextInFlow,
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
+                    onClick = onBack,
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().height(46.dp)
                 ) {
-                    Text("Sonraki Adım: Hoparlör, Mikrofon & Titreşim →", color = NavyBg, fontWeight = FontWeight.Bold)
+                    Text("Ana Sayfaya Dön", color = NavyBg, fontWeight = FontWeight.Bold)
                 }
             }
         }
