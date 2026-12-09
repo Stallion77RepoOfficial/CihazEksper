@@ -1,51 +1,106 @@
 package com.cihazeksper.app.ui.screens
 
+import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
+import android.opengl.GLSurfaceView
 import android.os.BatteryManager
-import androidx.compose.foundation.Canvas
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Thermostat
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
+import com.cihazeksper.app.hardware.Gpu3DStressRenderer
+import com.cihazeksper.app.hardware.GpuLiveMetrics
+import com.cihazeksper.app.hardware.GpuStressDifficulty
+import com.cihazeksper.app.ui.components.*
 import com.cihazeksper.app.ui.theme.*
 import kotlinx.coroutines.*
 import java.util.Locale
-import kotlin.math.*
-
-private const val THERMAL_SAFETY_LIMIT_C = 45.0f
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 private fun readBatteryTempC(context: Context): Float {
     return runCatching {
         val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         (intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
     }.getOrDefault(0f)
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+@Composable
+private fun ImmersiveModeEffect(enabled: Boolean) {
+    val context = LocalContext.current
+    DisposableEffect(enabled) {
+        val window = context.findActivity()?.window
+        if (enabled && window != null) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.insetsController?.let { ctrl ->
+                    ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = (
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                        View.SYSTEM_UI_FLAG_FULLSCREEN or
+                        View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    )
+            }
+        }
+        onDispose {
+            if (window != null) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    window.insetsController?.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                } else {
+                    @Suppress("DEPRECATION")
+                    window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -55,236 +110,422 @@ fun StressTestScreen(
     onNextInFlow: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val maxCores = remember { Runtime.getRuntime().availableProcessors().coerceIn(1, 16) }
 
+    // Ayarlanabilir test parametreleri
+    var durationSec by rememberSaveable { mutableIntStateOf(30) } // 0 = Suresiz
+    var difficultyName by rememberSaveable { mutableStateOf(GpuStressDifficulty.HIGH.name) }
+    val difficulty = remember(difficultyName) { GpuStressDifficulty.valueOf(difficultyName) }
+    var cpuCoreTarget by rememberSaveable { mutableIntStateOf(maxCores) }
+    var ramTargetMb by rememberSaveable { mutableIntStateOf(64) }
+    var thermalLimitC by rememberSaveable { mutableFloatStateOf(45f) } // 0f = Kapali
+
+    var enableGpu by rememberSaveable { mutableStateOf(true) }
+    var enableCpu by rememberSaveable { mutableStateOf(true) }
+    var enableRam by rememberSaveable { mutableStateOf(true) }
+
+    // Canli durum
     var isRunning by remember { mutableStateOf(false) }
-    var stageLabel by rememberSaveable { mutableStateOf("Hazır — CPU, RAM ve GPU testi başlatılmayı bekliyor") }
-    var progress by rememberSaveable { mutableStateOf(0f) }
+    var showHud by remember { mutableStateOf(true) }
+    var elapsedSec by remember { mutableIntStateOf(0) }
+    var startTempC by rememberSaveable { mutableFloatStateOf(readBatteryTempC(context)) }
+    var currentTempC by rememberSaveable { mutableFloatStateOf(startTempC) }
+    var thermalStopped by rememberSaveable { mutableStateOf(false) }
 
-    var startTempC by rememberSaveable { mutableStateOf(readBatteryTempC(context)) }
-    var currentTempC by rememberSaveable { mutableStateOf(startTempC) }
-    var thermalCutoffTriggered by rememberSaveable { mutableStateOf(false) }
+    var gpuMetrics by remember { mutableStateOf(GpuLiveMetrics()) }
+    var cpuKops by rememberSaveable { mutableIntStateOf(0) }
+    var cpuBaselineKops by rememberSaveable { mutableIntStateOf(0) }
+    var throttlingPct by rememberSaveable { mutableFloatStateOf(0f) }
+    var ramBandwidthMbS by rememberSaveable { mutableIntStateOf(0) }
+    var ramTestedMb by rememberSaveable { mutableIntStateOf(0) }
 
-    var cpuScoreKops by rememberSaveable { mutableStateOf(0) }
-    var throttlingPct by rememberSaveable { mutableStateOf(0f) }
-    var ramBandwidthMbS by rememberSaveable { mutableStateOf(0) }
-    var ramTestedMb by rememberSaveable { mutableStateOf(0) }
-    var gpuAvgFps by rememberSaveable { mutableStateOf(0) }
-    var gpuMinFps by rememberSaveable { mutableStateOf(0) }
-    var gpuAnimPhase by remember { mutableStateOf(0f) }
-    var gpuActive by remember { mutableStateOf(false) }
+    var finalStatusName by rememberSaveable { mutableStateOf<String?>(null) }
+    var summaryLine by rememberSaveable { mutableStateOf<String?>(null) }
+    var runStartMs by remember { mutableLongStateOf(0L) }
 
-    var completedStatus by rememberSaveable { mutableStateOf<String?>(null) }
-    var summaryNote by rememberSaveable { mutableStateOf<String?>(null) }
-    var errorNote by rememberSaveable { mutableStateOf<String?>(null) }
-    var activeJob by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+    var stressJob by remember { mutableStateOf<Job?>(null) }
+    var activeRenderer by remember { mutableStateOf<Gpu3DStressRenderer?>(null) }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            activeJob?.cancel()
+    fun finishAndRecord(stoppedByThermal: Boolean, stoppedManually: Boolean) {
+        if (!isRunning) return
+        isRunning = false
+        activeRenderer?.stop()
+        activeRenderer = null
+        stressJob?.cancel()
+        stressJob = null
+
+        val endTemp = readBatteryTempC(context)
+        currentTempC = endTemp
+        thermalStopped = stoppedByThermal
+        val durMs = (System.currentTimeMillis() - runStartMs).coerceAtLeast(1000L)
+
+        val status = when {
+            stoppedByThermal -> TestStatus.WARN
+            enableRam && ramBandwidthMbS == 0 -> TestStatus.FAIL
+            throttlingPct >= 30f || (enableGpu && gpuMetrics.avgFps in 1..20) -> TestStatus.WARN
+            else -> TestStatus.PASS
         }
+
+        val parts = mutableListOf<String>()
+        if (enableGpu) {
+            parts += "GPU ${gpuMetrics.avgFps} FPS (Min ${gpuMetrics.minFps}, ${difficulty.label})"
+        }
+        if (enableCpu) {
+            parts += String.format(Locale.US, "CPU %dK op/s (Throttling %%%.0f)", cpuKops, throttlingPct)
+        }
+        if (enableRam) {
+            parts += "RAM $ramBandwidthMbS MB/s ($ramTestedMb MB)"
+        }
+        parts += String.format(Locale.US, "Isı %.1f / %.1f C", startTempC, endTemp)
+        if (stoppedByThermal) parts += "Termal kesme"
+        if (stoppedManually) parts += "Erken durduruldu"
+
+        val measured = parts.joinToString(", ")
+        finalStatusName = status.name
+        summaryLine = measured
+
+        onResultRecorded(
+            TestResult(
+                category = TestCategory.STRESS,
+                testName = "CPU / GPU / RAM Stres",
+                status = status,
+                measuredValue = measured,
+                durationMs = durMs
+            )
+        )
     }
 
-    fun startStressSuite() {
-        if (isRunning) return
-        activeJob?.cancel()
-        activeJob = scope.launch {
-            isRunning = true
-            thermalCutoffTriggered = false
-            completedStatus = null
-            summaryNote = null
-            errorNote = null
-            progress = 0.04f
+    fun startStress() {
+        if (isRunning || (!enableGpu && !enableCpu && !enableRam)) return
+        val initTemp = readBatteryTempC(context)
+        startTempC = initTemp
+        currentTempC = initTemp
+        thermalStopped = false
+        finalStatusName = null
+        summaryLine = null
+        elapsedSec = 0
+        cpuKops = 0
+        cpuBaselineKops = 0
+        throttlingPct = 0f
+        ramBandwidthMbS = 0
+        ramTestedMb = 0
+        gpuMetrics = GpuLiveMetrics()
+        showHud = true
+        runStartMs = System.currentTimeMillis()
 
-            val t0 = System.currentTimeMillis()
-            val initialTemp = readBatteryTempC(context)
-            startTempC = initialTemp
-            currentTempC = initialTemp
-
-            if (initialTemp >= THERMAL_SAFETY_LIMIT_C) {
-                thermalCutoffTriggered = true
-                stageLabel = "Termal Güvenlik Koruması: Pil sıcaklığı zaten ${initialTemp}°C (≥ ${THERMAL_SAFETY_LIMIT_C}°C)"
-                summaryNote = "Cihaz aşırı sıcak olduğu için donanımı korumak amacıyla stres testi başlatılmadı."
-                completedStatus = TestStatus.WARN.name
-                onResultRecorded(
-                    TestResult(
-                        category = TestCategory.STRESS,
-                        testName = "CPU / GPU / RAM Stres & Termal",
-                        status = TestStatus.WARN,
-                        measuredValue = "Termal koruma devrede: başlangıç ${initialTemp}°C (≥ 45°C)",
-                        durationMs = System.currentTimeMillis() - t0
-                    )
+        if (thermalLimitC > 0f && initTemp >= thermalLimitC) {
+            thermalStopped = true
+            finalStatusName = TestStatus.WARN.name
+            val msg = String.format(Locale.US, "Pil sıcaklığı zaten %.1f C (Limit %.0f C)", initTemp, thermalLimitC)
+            summaryLine = msg
+            onResultRecorded(
+                TestResult(
+                    category = TestCategory.STRESS,
+                    testName = "CPU / GPU / RAM Stres",
+                    status = TestStatus.WARN,
+                    measuredValue = msg
                 )
-                isRunning = false
-                return@launch
-            }
+            )
+            return
+        }
 
-            try {
-                // ===== 1. ASAMA: COK CEKIRDEKLI CPU STRES & THROTTLING (3 faz x 1.8 sn) =====
-                val cores = Runtime.getRuntime().availableProcessors().coerceIn(1, 16)
-                val phaseScores = mutableListOf<Long>()
-                for (phase in 1..3) {
-                    if (!isActive) return@launch
-                    stageLabel = "Aşama 1/3 — CPU Stres ($cores çekirdek, Faz $phase/3)..."
-                    val tempNow = readBatteryTempC(context)
-                    currentTempC = tempNow
-                    if (tempNow >= THERMAL_SAFETY_LIMIT_C) {
-                        thermalCutoffTriggered = true
-                        break
-                    }
+        isRunning = true
 
-                    val phaseOps = withContext(Dispatchers.Default) {
-                        coroutineScope {
-                            val endAt = System.nanoTime() + 1_800_000_000L
-                            val workers = List(cores) { workerIdx ->
+        stressJob = scope.launch {
+            val subJobs = mutableListOf<Job>()
+
+            // 1) Cok cekirdekli CPU surekli yuk ve throttling olcumu
+            if (enableCpu) {
+                subJobs += launch(Dispatchers.Default) {
+                    val cores = cpuCoreTarget.coerceIn(1, maxCores)
+                    var firstWindowKops = 0
+                    while (isActive) {
+                        val sliceEnd = System.nanoTime() + 1_000_000_000L
+                        val totalOps = coroutineScope {
+                            List(cores) { idx ->
                                 async {
                                     var ops = 0L
-                                    var acc = 1.0001 + workerIdx * 0.01
-                                    while (isActive && System.nanoTime() < endAt) {
+                                    var acc = 1.001 + idx * 0.03
+                                    while (isActive && System.nanoTime() < sliceEnd) {
                                         var k = 0
                                         while (k < 400) {
-                                            acc = sin(acc) * cos(acc) + sqrt(abs(acc) + 1.13)
+                                            acc = sin(acc) * cos(acc) + sqrt(abs(acc) + 1.17)
                                             k++
                                         }
                                         ops += 400L
                                     }
                                     if (acc.isNaN()) 0L else ops
                                 }
-                            }
-                            workers.awaitAll().sum()
+                            }.awaitAll().sum()
+                        }
+                        val kops = (totalOps / 1000L).toInt().coerceAtLeast(1)
+                        if (firstWindowKops == 0) {
+                            firstWindowKops = kops
+                            withContext(Dispatchers.Main) { cpuBaselineKops = kops }
+                        }
+                        val throttle = if (firstWindowKops > 0) {
+                            (((firstWindowKops - kops).toFloat() / firstWindowKops.toFloat()) * 100f).coerceIn(0f, 99f)
+                        } else 0f
+                        withContext(Dispatchers.Main) {
+                            cpuKops = kops
+                            throttlingPct = throttle
                         }
                     }
-                    phaseScores.add(phaseOps)
-                    cpuScoreKops = (phaseScores.average() / 1800.0).toInt()
-                    progress = 0.08f + phase * 0.14f
                 }
+            }
 
-                val firstPhase = phaseScores.firstOrNull()?.toFloat() ?: 1f
-                val lastPhase = phaseScores.lastOrNull()?.toFloat() ?: firstPhase
-                throttlingPct = if (firstPhase > 0f) {
-                    (((firstPhase - lastPhase) / firstPhase) * 100f).coerceIn(0f, 99f)
-                } else 0f
+            // 2) RAM surekli yazma/okuma bant genisligi testi
+            if (enableRam) {
+                subJobs += launch(Dispatchers.Default) {
+                    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                    val memInfo = ActivityManager.MemoryInfo()
+                    am.getMemoryInfo(memInfo)
+                    val safeMaxBytes = (memInfo.availMem / 4L).coerceAtLeast(8L * 1024 * 1024)
+                    val requestedBytes = ramTargetMb.toLong() * 1024L * 1024L
+                    val allocBytes = min(requestedBytes, min(safeMaxBytes, 256L * 1024 * 1024)).toInt()
+                    val allocMb = (allocBytes / (1024 * 1024)).coerceAtLeast(4)
 
-                // ===== 2. ASAMA: RAM BELLEK TAHSIS & BANT GENISLIGI TESTI =====
-                if (!thermalCutoffTriggered && isActive) {
-                    stageLabel = "Aşama 2/3 — RAM Bellek Yazma/Okuma Hız Testi..."
-                    currentTempC = readBatteryTempC(context)
-                    val ramResult = withContext(Dispatchers.Default) {
-                        runCatching {
-                            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-                            val memInfo = ActivityManager.MemoryInfo()
-                            am.getMemoryInfo(memInfo)
-                            val safeBytes = min(32L * 1024 * 1024, (memInfo.availMem / 8L).coerceAtLeast(4L * 1024 * 1024)).toInt()
-                            val chunkMb = (safeBytes / (1024 * 1024)).coerceAtLeast(4)
-                            val buffer = ByteArray(safeBytes)
-                            val startNs = System.nanoTime()
-                            // Yazma gecisi
-                            var i = 0
-                            while (i < safeBytes) {
-                                buffer[i] = ((i * 31) and 0xFF).toByte()
-                                i += 64
-                            }
-                            // Dogrulama okuma gecisi
-                            var checksum = 0L
-                            var j = 0
-                            while (j < safeBytes) {
-                                checksum += buffer[j].toInt()
-                                j += 64
-                            }
-                            val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.005)
-                            // 2 gecis (write + read)
-                            val mbPerSec = ((chunkMb * 2.0) / elapsedSec).toInt().coerceAtLeast(1)
-                            Triple(chunkMb, mbPerSec, checksum != Long.MIN_VALUE)
-                        }.getOrElse { ex ->
-                            if (ex is OutOfMemoryError) Triple(0, 0, false) else throw ex
+                    val buffer = try {
+                        ByteArray(allocBytes)
+                    } catch (_: OutOfMemoryError) {
+                        ByteArray(16 * 1024 * 1024)
+                    }
+                    val actualMb = (buffer.size / (1024 * 1024)).coerceAtLeast(1)
+                    withContext(Dispatchers.Main) { ramTestedMb = actualMb }
+
+                    var pass = 0
+                    while (isActive) {
+                        val t0 = System.nanoTime()
+                        val seed = (pass * 17) and 0xFF
+                        var i = 0
+                        while (i < buffer.size) {
+                            buffer[i] = ((i + seed) and 0xFF).toByte()
+                            i += 64
                         }
-                    }
-                    ramTestedMb = ramResult.first
-                    ramBandwidthMbS = ramResult.second
-                    if (!ramResult.third) {
-                        errorNote = "Düşük kullanılabilir bellek nedeniyle RAM stres boyutu sınırlandırıldı."
-                    }
-                    progress = 0.68f
-                }
-
-                // ===== 3. ASAMA: GPU CANVAS KARE HIZI (FPS) STRES TESTI (3.5 sn) =====
-                if (!thermalCutoffTriggered && isActive) {
-                    stageLabel = "Aşama 3/3 — GPU Grafik Çizim & FPS Ölçümü..."
-                    gpuActive = true
-                    val frameTimesMs = mutableListOf<Double>()
-                    var prevNs = 0L
-                    val gpuStart = System.nanoTime()
-                    val gpuDurationNs = 3_500_000_000L
-                    while (isActive && (System.nanoTime() - gpuStart) < gpuDurationNs) {
-                        withFrameNanos { frameNs ->
-                            if (prevNs > 0L) {
-                                val dtMs = (frameNs - prevNs) / 1_000_000.0
-                                if (dtMs in 2.0..500.0) frameTimesMs.add(dtMs)
-                            }
-                            prevNs = frameNs
-                            gpuAnimPhase = ((frameNs - gpuStart) / 1_000_000_000f) * 3.2f
+                        var check = 0L
+                        var j = 0
+                        while (j < buffer.size) {
+                            check += buffer[j].toInt()
+                            j += 64
                         }
-                        val elapsedFrac = ((System.nanoTime() - gpuStart).toFloat() / gpuDurationNs.toFloat()).coerceIn(0f, 1f)
-                        progress = 0.68f + elapsedFrac * 0.30f
-                    }
-                    gpuActive = false
-                    if (frameTimesMs.isNotEmpty()) {
-                        val avgMs = frameTimesMs.average()
-                        val maxMs = frameTimesMs.maxOrNull() ?: avgMs
-                        gpuAvgFps = (1000.0 / avgMs).roundToInt().coerceIn(1, 144)
-                        gpuMinFps = (1000.0 / maxMs).roundToInt().coerceIn(1, gpuAvgFps)
+                        val sec = ((System.nanoTime() - t0) / 1_000_000_000.0).coerceAtLeast(0.004)
+                        val mbS = if (check != Long.MIN_VALUE) ((actualMb * 2.0) / sec).toInt().coerceAtLeast(1) else 0
+                        withContext(Dispatchers.Main) { ramBandwidthMbS = mbS }
+                        pass++
+                        delay(250L)
                     }
                 }
+            }
 
-                currentTempC = readBatteryTempC(context)
-                val deltaTemp = (currentTempC - startTempC)
-                progress = 1f
+            // 3) Zamanlayici ve termal izleme
+            while (isActive) {
+                delay(500L)
+                val secNow = ((System.currentTimeMillis() - runStartMs) / 1000L).toInt()
+                elapsedSec = secNow
+                val temp = readBatteryTempC(context)
+                currentTempC = temp
 
-                val finalStatus = when {
-                    thermalCutoffTriggered || currentTempC >= THERMAL_SAFETY_LIMIT_C -> TestStatus.WARN
-                    throttlingPct >= 30f || (gpuAvgFps in 1..22) -> TestStatus.WARN
-                    ramBandwidthMbS == 0 -> TestStatus.FAIL
-                    else -> TestStatus.PASS
+                if (thermalLimitC > 0f && temp >= thermalLimitC) {
+                    subJobs.forEach { it.cancel() }
+                    finishAndRecord(stoppedByThermal = true, stoppedManually = false)
+                    return@launch
                 }
-
-                val measured = String.format(
-                    Locale.US,
-                    "CPU %dK op/s (Throttling %%%.1f) • RAM %d MB (%d MB/s) • GPU %d FPS (Min %d) • Isı %.1f→%.1f°C (%+.1f°C)",
-                    cpuScoreKops, throttlingPct, ramTestedMb, ramBandwidthMbS, gpuAvgFps, gpuMinFps,
-                    startTempC, currentTempC, deltaTemp
-                )
-
-                completedStatus = finalStatus.name
-                stageLabel = when (finalStatus) {
-                    TestStatus.PASS -> "✓ CPU / GPU / RAM Stres Testi Başarıyla Tamamlandı!"
-                    TestStatus.WARN -> "⚠ Stres Testi Tamamlandı — Isınma / Throttling Uyarısı"
-                    else -> "✗ Stres Testinde Bellek/Donanım Sorunu Algılandı"
+                if (durationSec > 0 && secNow >= durationSec) {
+                    subJobs.forEach { it.cancel() }
+                    finishAndRecord(stoppedByThermal = false, stoppedManually = false)
+                    return@launch
                 }
-                summaryNote = measured
-
-                onResultRecorded(
-                    TestResult(
-                        category = TestCategory.STRESS,
-                        testName = "CPU / GPU / RAM Stres & Termal",
-                        status = finalStatus,
-                        measuredValue = measured,
-                        durationMs = System.currentTimeMillis() - t0
-                    )
-                )
-            } catch (ce: CancellationException) {
-                gpuActive = false
-                throw ce
-            } catch (e: Exception) {
-                gpuActive = false
-                errorNote = "Stres testi beklenmeyen hata nedeniyle güvenli şekilde durduruldu: ${e.message ?: "Bilinmeyen hata"}"
-                completedStatus = TestStatus.WARN.name
-            } finally {
-                isRunning = false
-                gpuActive = false
             }
         }
     }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            activeRenderer?.stop()
+            stressJob?.cancel()
+        }
+    }
+
+    ImmersiveModeEffect(enabled = isRunning)
+
+    BackHandler(enabled = isRunning) {
+        finishAndRecord(stoppedByThermal = false, stoppedManually = true)
+    }
+
+    // ===== TAM EKRAN 3B STRES MODU =====
+    if (isRunning) {
+        val lifecycleOwner = LocalLifecycleOwner.current
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (enableGpu) Modifier else Modifier.background(Color(0xFF090C13)))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { showHud = !showHud }
+        ) {
+            if (enableGpu) {
+                val mainHandler = remember { Handler(Looper.getMainLooper()) }
+                val renderer = remember(difficulty) {
+                    Gpu3DStressRenderer(difficulty) { m ->
+                        mainHandler.post { gpuMetrics = m }
+                    }
+                }
+                val glView = remember(context, renderer) {
+                    GLSurfaceView(context).apply {
+                        setEGLContextClientVersion(2)
+                        setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+                        preserveEGLContextOnPause = false
+                        setRenderer(renderer)
+                        renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                    }
+                }
+
+                DisposableEffect(lifecycleOwner, glView, renderer) {
+                    activeRenderer = renderer
+                    glView.onResume()
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_RESUME -> glView.onResume()
+                            Lifecycle.Event.ON_PAUSE -> glView.onPause()
+                            else -> Unit
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                        renderer.stop()
+                        glView.onPause()
+                        if (activeRenderer === renderer) activeRenderer = null
+                    }
+                }
+
+                AndroidView(
+                    factory = { glView },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                // Yalnizca CPU/RAM secildiginde sade tam ekran yuk gostergesi
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("CPU / RAM Yük Testi", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${elapsedSec} sn",
+                        color = AccentBlue,
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+
+            if (showHud) {
+                // Ust seffaf HUD
+                Surface(
+                    color = Color(0xCC0B0E14),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CardBorder),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        HudStat("FPS", if (enableGpu) "${gpuMetrics.currentFps}" else "-", AccentGreen)
+                        HudStat("Ort / Min", if (enableGpu) "${gpuMetrics.avgFps} / ${gpuMetrics.minFps}" else "-", TextPrimary)
+                        HudStat("Kare", if (enableGpu) String.format(Locale.US, "%.1f ms", gpuMetrics.frameTimeMs) else "-", TextPrimary)
+                        HudStat(
+                            "Üçgen",
+                            if (enableGpu) "${(gpuMetrics.trianglesPerFrame / 1000)}K" else "-",
+                            AccentBlue
+                        )
+                        HudStat(
+                            "Pil",
+                            String.format(Locale.US, "%.1f C", currentTempC),
+                            if (thermalLimitC > 0f && currentTempC >= thermalLimitC - 3f) AccentRed else AccentAmber
+                        )
+                    }
+                }
+
+                // Alt seffaf HUD
+                Surface(
+                    color = Color(0xCC0B0E14),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CardBorder),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            HudStat("CPU", if (enableCpu) "${cpuKops}K op/s" else "Kapalı", TextPrimary)
+                            HudStat(
+                                "Throttling",
+                                if (enableCpu) String.format(Locale.US, "%%%.0f", throttlingPct) else "-",
+                                if (throttlingPct >= 25f) AccentAmber else AccentGreen
+                            )
+                            HudStat("RAM", if (enableRam) "$ramBandwidthMbS MB/s" else "Kapalı", TextPrimary)
+                            HudStat(
+                                "Süre",
+                                if (durationSec > 0) "${(durationSec - elapsedSec).coerceAtLeast(0)} sn" else "${elapsedSec} sn",
+                                AccentBlue
+                            )
+                        }
+
+                        if (durationSec > 0) {
+                            LinearProgressIndicator(
+                                progress = { (elapsedSec.toFloat() / durationSec.toFloat()).coerceIn(0f, 1f) },
+                                color = AccentBlue,
+                                trackColor = CardBorder,
+                                modifier = Modifier.fillMaxWidth().height(4.dp)
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = gpuMetrics.gpuRenderer.ifBlank { "OpenGL ES 3B (${difficulty.label})" },
+                                color = TextMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Button(
+                                onClick = { finishAndRecord(stoppedByThermal = false, stoppedManually = true) },
+                                colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                            ) {
+                                Text("Durdur", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    // ===== AYARLAR VE SONUC EKRANI =====
     Scaffold(containerColor = NavyBg) { padding ->
         Column(
             modifier = Modifier
@@ -294,189 +535,142 @@ fun StressTestScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = {
-                    activeJob?.cancel()
-                    onBack()
-                }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = TextPrimary)
-                }
-                Column {
-                    Text("CPU / GPU / RAM Stres Testi", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                    Text("Otomatik çok çekirdek yükü, FPS ve termal throttling", color = TextMuted, fontSize = 12.sp)
-                }
-            }
+            DiagnosticTopBar(
+                title = "CPU / GPU / RAM Stres",
+                subtitle = "Tam ekran 3B OpenGL ES, çok çekirdek ve bellek yükü",
+                onBack = onBack
+            )
 
-            // Durum & Ilerleme Karti
-            val bannerColor = when (completedStatus) {
-                TestStatus.PASS.name -> AccentGreen
-                TestStatus.WARN.name -> AccentAmber
-                TestStatus.FAIL.name -> AccentRed
-                else -> AccentBlue
-            }
-            Card(
-                colors = CardDefaults.cardColors(containerColor = bannerColor.copy(alpha = 0.14f)),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(
-                            imageVector = when (completedStatus) {
-                                TestStatus.PASS.name -> Icons.Default.CheckCircle
-                                TestStatus.WARN.name, TestStatus.FAIL.name -> Icons.Default.Warning
-                                else -> Icons.Default.Speed
-                            },
-                            contentDescription = null,
-                            tint = bannerColor
-                        )
-                        Text(stageLabel, color = bannerColor, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                    }
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth().height(8.dp),
-                        color = bannerColor,
-                        trackColor = CardBorder
-                    )
-                    summaryNote?.let {
-                        Text(it, color = TextPrimary, fontSize = 11.5.sp)
-                    }
-                    errorNote?.let {
-                        Text(it, color = AccentAmber, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-
-            // GPU Canli Cizim Alani (Stres sirasinda 180 parcacik + halkalar)
-            Card(
-                colors = CardDefaults.cardColors(containerColor = CardBg),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("GPU Grafik Stres Sahnesi", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            if (gpuAvgFps > 0) "$gpuAvgFps FPS (Min $gpuMinFps)" else if (gpuActive) "Ölçülüyor..." else "Hazır",
-                            color = AccentBlue,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(126.dp)
-                            .background(NavyBg, RoundedCornerShape(10.dp))
+            // Son olcum sonuclari (test bitince hemen ustte gorunur)
+            finalStatusName?.let { stName ->
+                val status = TestStatus.valueOf(stName)
+                FlatCard(borderColor = statusColorClean(status)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-                        val phase = gpuAnimPhase
-                        for (ring in 1..6) {
-                            drawCircle(
-                                color = if (ring % 2 == 0) AccentBlue.copy(alpha = 0.25f) else AccentGreen.copy(alpha = 0.22f),
-                                radius = (ring * 14f) + sin(phase + ring) * 6f,
-                                center = Offset(cx, cy),
-                                style = Stroke(width = 2f)
-                            )
-                        }
-                        val count = if (gpuActive) 180 else 48
-                        for (i in 0 until count) {
-                            val angle = (i * 0.35f) + phase * (1f + (i % 5) * 0.2f)
-                            val radius = (12f + (i % 18) * 7f)
-                            val x = cx + cos(angle) * radius * 1.6f
-                            val y = cy + sin(angle * 1.2f) * (radius * 0.55f)
-                            val c = when (i % 3) {
-                                0 -> AccentBlue
-                                1 -> AccentGreen
-                                else -> AccentAmber
-                            }
-                            drawCircle(
-                                color = c.copy(alpha = 0.72f),
-                                radius = 3.2f + (i % 3),
-                                center = Offset(x.coerceIn(6f, size.width - 6f), y.coerceIn(6f, size.height - 6f))
-                            )
-                        }
+                        Text("Son Ölçüm", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        StatusTag(status.label, statusColorClean(status))
+                    }
+                    HorizontalDivider(color = CardBorder)
+                    if (gpuMetrics.gpuRenderer.isNotBlank()) {
+                        KeyValueRow("GPU Birimi", gpuMetrics.gpuRenderer)
+                    }
+                    if (enableGpu && gpuMetrics.avgFps > 0) {
+                        KeyValueRow("GPU Kare Hızı", "${gpuMetrics.avgFps} FPS (Min ${gpuMetrics.minFps})", mono = true)
+                        KeyValueRow("Üçgen / Kare", "${gpuMetrics.trianglesPerFrame}", mono = true)
+                    }
+                    if (enableCpu && cpuKops > 0) {
+                        KeyValueRow("CPU Hızı", "${cpuKops}K op/s", mono = true)
+                        KeyValueRow(
+                            "Termal Kısma",
+                            String.format(Locale.US, "%%%.1f", throttlingPct),
+                            valueColor = if (throttlingPct >= 25f) AccentAmber else AccentGreen,
+                            mono = true
+                        )
+                    }
+                    if (enableRam && ramTestedMb > 0) {
+                        KeyValueRow("RAM Bant Genişliği", "$ramBandwidthMbS MB/s ($ramTestedMb MB)", mono = true)
+                    }
+                    KeyValueRow(
+                        "Pil Sıcaklığı",
+                        String.format(Locale.US, "%.1f C -> %.1f C", startTempC, currentTempC),
+                        valueColor = if (thermalStopped) AccentAmber else TextPrimary,
+                        mono = true
+                    )
+                    summaryLine?.let {
+                        Text(it, color = TextMuted, fontSize = 11.5.sp)
                     }
                 }
             }
 
-            // Metrik Kartlari (2x2)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StressMetricCard(
-                    title = "CPU Performansı",
-                    value = if (cpuScoreKops > 0) "${cpuScoreKops}K op/s" else "--",
-                    sub = "Throttling: %${String.format(Locale.US, "%.1f", throttlingPct)}",
-                    icon = Icons.Default.Speed,
-                    modifier = Modifier.weight(1f)
+            // Aktif yuk secimi
+            FlatCard {
+                SectionLabel("Test Bileşenleri")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TogglePill("3B GPU", enableGpu, Modifier.weight(1f)) { enableGpu = !enableGpu }
+                    TogglePill("CPU", enableCpu, Modifier.weight(1f)) { enableCpu = !enableCpu }
+                    TogglePill("RAM", enableRam, Modifier.weight(1f)) { enableRam = !enableRam }
+                }
+            }
+
+            // Yapilandirma secenekleri
+            FlatCard {
+                SectionLabel("Yapılandırma")
+
+                OptionRow(
+                    label = "Test Süresi",
+                    options = listOf(15 to "15 sn", 30 to "30 sn", 60 to "60 sn", 120 to "120 sn", 0 to "Süresiz"),
+                    selected = durationSec,
+                    onSelect = { durationSec = it }
                 )
-                StressMetricCard(
-                    title = "RAM Bant Genişliği",
-                    value = if (ramBandwidthMbS > 0) "$ramBandwidthMbS MB/s" else "--",
-                    sub = if (ramTestedMb > 0) "$ramTestedMb MB doğrulandı" else "Güvenli blok testi",
-                    icon = Icons.Default.Memory,
-                    modifier = Modifier.weight(1f)
+
+                OptionRow(
+                    label = "3B Sahne Yoğunluğu (Torus, Küre, Dalga, Shader)",
+                    options = GpuStressDifficulty.entries.map { it.name to it.label },
+                    selected = difficultyName,
+                    enabled = enableGpu,
+                    onSelect = { difficultyName = it }
+                )
+
+                val coreOptions = buildList {
+                    if (maxCores > 2) add(2 to "2")
+                    if (maxCores > 4) add(4 to "4")
+                    if (maxCores > 6) add(6 to "6")
+                    add(maxCores to "Tümü ($maxCores)")
+                }.distinctBy { it.first }
+
+                OptionRow(
+                    label = "CPU Çekirdek Sayısı",
+                    options = coreOptions,
+                    selected = cpuCoreTarget.coerceAtMost(maxCores),
+                    enabled = enableCpu,
+                    onSelect = { cpuCoreTarget = it }
+                )
+
+                OptionRow(
+                    label = "RAM Blok Boyutu",
+                    options = listOf(32 to "32 MB", 64 to "64 MB", 128 to "128 MB", 256 to "256 MB"),
+                    selected = ramTargetMb,
+                    enabled = enableRam,
+                    onSelect = { ramTargetMb = it }
+                )
+
+                OptionRow(
+                    label = "Termal Güvenlik Limiti",
+                    options = listOf(42f to "42 C", 45f to "45 C", 48f to "48 C", 0f to "Kapalı"),
+                    selected = thermalLimitC,
+                    onSelect = { thermalLimitC = it }
                 )
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StressMetricCard(
-                    title = "Batarya Sıcaklığı",
-                    value = "${String.format(Locale.US, "%.1f", currentTempC)} °C",
-                    sub = "Başlangıç: ${String.format(Locale.US, "%.1f", startTempC)}°C (Limit 45°C)",
-                    icon = Icons.Default.Thermostat,
-                    modifier = Modifier.weight(1f)
-                )
-                StressMetricCard(
-                    title = "GPU Kare Hızı",
-                    value = if (gpuAvgFps > 0) "$gpuAvgFps FPS" else "--",
-                    sub = if (gpuMinFps > 0) "Minimum: $gpuMinFps FPS" else "180 parçacık yükü",
-                    icon = Icons.Default.Speed,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            // Aksiyon Butonlari
             Button(
-                onClick = { startStressSuite() },
-                enabled = !isRunning,
+                onClick = { startStress() },
+                enabled = enableGpu || enableCpu || enableRam,
                 colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().height(50.dp)
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = NavyBg)
-                Spacer(Modifier.width(8.dp))
                 Text(
-                    if (isRunning) "Stres Testi Çalışıyor..." else if (completedStatus != null) "Stres Testini Tekrarla" else "Otomatik CPU/GPU/RAM Stres Başlat (~10 sn)",
-                    color = NavyBg,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.5.sp
+                    text = if (finalStatusName != null) "Tam Ekran Testi Tekrarla" else "Tam Ekran Stres Testini Başlat",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp
                 )
             }
 
             if (onNextInFlow != null) {
-                Button(
-                    onClick = {
-                        activeJob?.cancel()
-                        onNextInFlow()
-                    },
-                    enabled = !isRunning,
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Text("Sonraki Adım: IMEI & Kamera →", color = NavyBg, fontWeight = FontWeight.Bold)
-                }
-            } else {
                 OutlinedButton(
-                    onClick = {
-                        activeJob?.cancel()
-                        onBack()
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                    onClick = onNextInFlow,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CardBorder),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
                 ) {
-                    Text("Ana Sayfaya Dön", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                    Text("Sonraki Test: Depolama", color = TextPrimary, fontSize = 13.sp)
                 }
             }
         }
@@ -484,25 +678,34 @@ fun StressTestScreen(
 }
 
 @Composable
-private fun StressMetricCard(
-    title: String,
-    value: String,
-    sub: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    modifier: Modifier = Modifier
+private fun TogglePill(
+    label: String,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = CardBg),
-        shape = RoundedCornerShape(12.dp),
-        modifier = modifier
+    Surface(
+        onClick = onClick,
+        color = if (checked) AccentBlue.copy(alpha = 0.18f) else SurfaceElevated,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, if (checked) AccentBlue else CardBorder),
+        modifier = modifier.height(38.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(icon, contentDescription = null, tint = AccentBlue, modifier = Modifier.size(16.dp))
-                Text(title, color = TextMuted, fontSize = 11.sp)
-            }
-            Text(value, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Text(sub, color = TextMuted, fontSize = 10.sp, maxLines = 2)
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                color = if (checked) AccentBlue else TextMuted,
+                fontSize = 13.sp,
+                fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal
+            )
         }
+    }
+}
+
+@Composable
+private fun HudStat(label: String, value: String, valueColor: Color) {
+    Column(horizontalAlignment = Alignment.Start) {
+        Text(label, color = TextMuted, fontSize = 10.sp)
+        Text(value, color = valueColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
     }
 }
