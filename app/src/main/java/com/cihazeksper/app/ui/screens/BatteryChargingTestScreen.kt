@@ -5,16 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Power
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -24,22 +22,28 @@ import androidx.compose.ui.unit.sp
 import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
+import com.cihazeksper.app.ui.components.*
 import com.cihazeksper.app.ui.theme.*
 import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.abs
 
 private data class LiveBatteryState(
     val levelPct: Int = 0,
-    val statusText: String = "Okunuyor...",
-    val pluggedText: String = "Takılı Değil",
-    val isPlugged: Boolean = false,
+    val statusText: String = "Okunuyor",
+    val pluggedText: String = "Takılı değil",
+    val isWiredPlugged: Boolean = false,
+    val isWirelessPlugged: Boolean = false,
     val healthText: String = "Bilinmiyor",
     val isHealthy: Boolean = true,
     val tempC: Float = 0f,
     val voltageMv: Int = 0,
     val currentMa: Int = 0,
     val technology: String = "-"
-)
+) {
+    val isPlugged: Boolean get() = isWiredPlugged || isWirelessPlugged
+    val powerWatts: Float get() = (voltageMv * abs(currentMa)) / 1_000_000f
+}
 
 private enum class SocketStep {
     INIT,
@@ -49,6 +53,11 @@ private enum class SocketStep {
     COMPLETED
 }
 
+private enum class ChargeTestMode(val label: String) {
+    WIRED("Kablolu Soket"),
+    WIRELESS("Kablosuz Şarj")
+}
+
 @Composable
 fun BatteryChargingTestScreen(
     onBack: () -> Unit,
@@ -56,11 +65,15 @@ fun BatteryChargingTestScreen(
     onNextInFlow: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    var modeName by rememberSaveable { mutableStateOf(ChargeTestMode.WIRED.name) }
+    val mode = remember(modeName) { ChargeTestMode.valueOf(modeName) }
+
     var state by remember { mutableStateOf(LiveBatteryState()) }
     var step by remember { mutableStateOf(SocketStep.INIT) }
     var startedPlugged by remember { mutableStateOf(false) }
     var detectedChargeType by remember { mutableStateOf("Kablo") }
-    var finishedRecorded by remember { mutableStateOf(false) }
+    var wiredRecorded by remember { mutableStateOf(false) }
+    var wirelessPassed by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(context) {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
@@ -73,50 +86,57 @@ fun BatteryChargingTestScreen(
 
                 val statusInt = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
                 val statusText = when (statusInt) {
-                    BatteryManager.BATTERY_STATUS_CHARGING -> "Şarj Oluyor"
-                    BatteryManager.BATTERY_STATUS_FULL -> "Tam Dolu"
-                    BatteryManager.BATTERY_STATUS_DISCHARGING -> "Deşarj Oluyor"
-                    BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Şarj Olmuyor"
+                    BatteryManager.BATTERY_STATUS_CHARGING -> "Şarj oluyor"
+                    BatteryManager.BATTERY_STATUS_FULL -> "Dolu"
+                    BatteryManager.BATTERY_STATUS_DISCHARGING -> "Deşarj"
+                    BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Şarj olmuyor"
                     else -> "Bilinmiyor"
                 }
 
                 val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                val isWireless = plugged == BatteryManager.BATTERY_PLUGGED_WIRELESS
+                val isWired = plugged == BatteryManager.BATTERY_PLUGGED_AC || plugged == BatteryManager.BATTERY_PLUGGED_USB
                 val pluggedText = when (plugged) {
-                    BatteryManager.BATTERY_PLUGGED_AC -> "AC Şarj Adaptörü"
-                    BatteryManager.BATTERY_PLUGGED_USB -> "USB Bağlantısı"
-                    BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Kablosuz Şarj"
-                    else -> "Kablo Takılı Değil"
+                    BatteryManager.BATTERY_PLUGGED_AC -> "AC Adaptör"
+                    BatteryManager.BATTERY_PLUGGED_USB -> "USB"
+                    BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Kablosuz"
+                    else -> "Takılı değil"
                 }
-                val isPluggedNow = plugged != 0
+                val isPluggedNow = isWired || isWireless
                 if (isPluggedNow) detectedChargeType = pluggedText
 
-                // Otomatik Tak -> Cikar (veya takili basladiysa Cikar -> Tak) durum makinesi
                 when (step) {
                     SocketStep.INIT -> {
-                        startedPlugged = isPluggedNow
-                        step = if (isPluggedNow) SocketStep.WAIT_UNPLUG else SocketStep.WAIT_PLUG_IN
+                        startedPlugged = isWired
+                        step = if (isWired) SocketStep.WAIT_UNPLUG else SocketStep.WAIT_PLUG_IN
                     }
-                    SocketStep.WAIT_PLUG_IN -> {
-                        if (isPluggedNow) step = SocketStep.WAIT_UNPLUG
+                    SocketStep.WAIT_PLUG_IN -> if (isWired) step = SocketStep.WAIT_UNPLUG
+                    SocketStep.WAIT_UNPLUG -> if (!isWired) {
+                        step = if (startedPlugged) SocketStep.WAIT_REPLUG else SocketStep.COMPLETED
                     }
-                    SocketStep.WAIT_UNPLUG -> {
-                        if (!isPluggedNow) {
-                            step = if (startedPlugged) SocketStep.WAIT_REPLUG else SocketStep.COMPLETED
-                        }
-                    }
-                    SocketStep.WAIT_REPLUG -> {
-                        if (isPluggedNow) step = SocketStep.COMPLETED
-                    }
+                    SocketStep.WAIT_REPLUG -> if (isWired) step = SocketStep.COMPLETED
                     SocketStep.COMPLETED -> Unit
+                }
+
+                if (isWireless && !wirelessPassed) {
+                    wirelessPassed = true
+                    onResultRecorded(
+                        TestResult(
+                            category = TestCategory.BATTERY,
+                            testName = "Kablosuz Şarj",
+                            status = TestStatus.PASS,
+                            measuredValue = String.format(Locale.US, "Kablosuz şarj algılandı (%d mV, %.1f C)", intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0), intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f)
+                        )
+                    )
                 }
 
                 val healthInt = intent.getIntExtra(BatteryManager.EXTRA_HEALTH, -1)
                 val healthText = when (healthInt) {
-                    BatteryManager.BATTERY_HEALTH_GOOD -> "İyi (Sağlıklı)"
-                    BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Aşırı Isınmış!"
-                    BatteryManager.BATTERY_HEALTH_DEAD -> "Ölü / Arızalı!"
-                    BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Aşırı Voltaj!"
-                    BatteryManager.BATTERY_HEALTH_COLD -> "Aşırı Soğuk"
+                    BatteryManager.BATTERY_HEALTH_GOOD -> "İyi"
+                    BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Aşırı ısınma"
+                    BatteryManager.BATTERY_HEALTH_DEAD -> "Arızalı"
+                    BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Aşırı voltaj"
+                    BatteryManager.BATTERY_HEALTH_COLD -> "Aşırı soğuk"
                     else -> "Bilinmiyor"
                 }
                 val isHealthy = healthInt == BatteryManager.BATTERY_HEALTH_GOOD
@@ -131,7 +151,8 @@ fun BatteryChargingTestScreen(
                     levelPct = pct,
                     statusText = statusText,
                     pluggedText = pluggedText,
-                    isPlugged = isPluggedNow,
+                    isWiredPlugged = isWired,
+                    isWirelessPlugged = isWireless,
                     healthText = healthText,
                     isHealthy = isHealthy,
                     tempC = tempC,
@@ -150,10 +171,9 @@ fun BatteryChargingTestScreen(
 
     val tempWarning = state.tempC >= 42.0f
 
-    // Otomatik tamamlandiginda sonucu kaydet ve hizli akistaysa otomatik sonraki teste gec
     LaunchedEffect(step) {
-        if (step == SocketStep.COMPLETED && !finishedRecorded) {
-            finishedRecorded = true
+        if (step == SocketStep.COMPLETED && !wiredRecorded) {
+            wiredRecorded = true
             val autoStatus = when {
                 !state.isHealthy -> TestStatus.FAIL
                 tempWarning -> TestStatus.WARN
@@ -162,31 +182,32 @@ fun BatteryChargingTestScreen(
             onResultRecorded(
                 TestResult(
                     category = TestCategory.BATTERY,
-                    testName = "Batarya & Şarj Soketi (Otomatik)",
+                    testName = "Batarya ve Şarj Soketi",
                     status = autoStatus,
-                    measuredValue = "Tak-Çıkar OK ($detectedChargeType) • %${state.levelPct} • ${state.tempC}°C • ${state.voltageMv}mV"
+                    measuredValue = String.format(
+                        Locale.US,
+                        "%s, %%%d, %.1f C, %d mV",
+                        detectedChargeType, state.levelPct, state.tempC, state.voltageMv
+                    )
                 )
             )
             if (onNextInFlow != null) {
-                delay(1300L)
+                delay(1000L)
                 onNextInFlow()
             }
         }
     }
 
-    val instructionTitle = when (step) {
-        SocketStep.INIT -> "Soket durumu okunuyor..."
-        SocketStep.WAIT_PLUG_IN -> "ADIM 1/2: Şarj Kablosunu TAKIN"
-        SocketStep.WAIT_UNPLUG -> if (startedPlugged) "ADIM 1/2: Şarj Kablosunu ÇIKARIN" else "ADIM 2/2: Şimdi Kabloyu ÇIKARIN"
-        SocketStep.WAIT_REPLUG -> "ADIM 2/2: Şimdi Kabloyu Tekrar TAKIN"
-        SocketStep.COMPLETED -> "✓ Şarj Soketi & Batarya Doğrulandı!"
-    }
-    val instructionSub = when (step) {
-        SocketStep.WAIT_PLUG_IN -> "Şarj kablosunu sokete taktığınız anda sistem otomatik algılayacaktır."
-        SocketStep.WAIT_UNPLUG -> if (startedPlugged) "Kablo takılı görünüyor; soketi test etmek için önce çıkarın." else "✓ Kablo algılandı ($detectedChargeType)! Şimdi çıkarıp temassızlığı doğrulayın."
-        SocketStep.WAIT_REPLUG -> "✓ Çıkarma algılandı! Şimdi tekrar takarak şarj akışını doğrulayın."
-        SocketStep.COMPLETED -> if (onNextInFlow != null) "Otomatik kaydedildi, sonraki teste geçiliyor..." else "Test otomatik olarak Geçti şeklinde kaydedildi."
-        SocketStep.INIT -> ""
+    val wiredStatus = if (step == SocketStep.COMPLETED) {
+        if (!state.isHealthy) TestStatus.FAIL else if (tempWarning) TestStatus.WARN else TestStatus.PASS
+    } else TestStatus.PENDING
+
+    val stepInstruction = when (step) {
+        SocketStep.INIT -> "Soket durumu okunuyor"
+        SocketStep.WAIT_PLUG_IN -> "Adım 1/2: Şarj kablosunu takın"
+        SocketStep.WAIT_UNPLUG -> if (startedPlugged) "Adım 1/2: Şarj kablosunu çıkarın" else "Adım 2/2: Şarj kablosunu çıkarın"
+        SocketStep.WAIT_REPLUG -> "Adım 2/2: Şarj kablosunu tekrar takın"
+        SocketStep.COMPLETED -> "Şarj soketi doğrulandı"
     }
 
     Scaffold(containerColor = NavyBg) { padding ->
@@ -194,115 +215,110 @@ fun BatteryChargingTestScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = TextPrimary)
-                }
-                Column {
-                    Text("Batarya & Şarj Soketi", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                    Text("Otomatik tak-çıkar doğrulama, voltaj ve sıcaklık", color = TextMuted, fontSize = 12.sp)
-                }
-            }
+            DiagnosticTopBar(
+                title = "Batarya ve Şarj",
+                subtitle = "Kablolu soket, kablosuz şarj, voltaj ve sıcaklık",
+                onBack = onBack
+            )
 
-            // Otomatik Yonlendirme Karti
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = if (step == SocketStep.COMPLETED) AccentGreen.copy(alpha = 0.18f) else AccentBlue.copy(alpha = 0.16f)
-                ),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        if (step == SocketStep.COMPLETED) Icons.Default.CheckCircle else Icons.Default.Power,
-                        contentDescription = null,
-                        tint = if (step == SocketStep.COMPLETED) AccentGreen else AccentBlue,
-                        modifier = Modifier.size(34.dp)
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OptionRow(
+                label = "Test Modu",
+                options = ChargeTestMode.entries.map { it.name to it.label },
+                selected = modeName,
+                onSelect = { modeName = it }
+            )
+
+            if (mode == ChargeTestMode.WIRED) {
+                FlatCard(borderColor = if (wiredStatus != TestStatus.PENDING) statusColorClean(wiredStatus) else AccentBlue) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(stepInstruction, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        StatusTag(wiredStatus.label, statusColorClean(wiredStatus))
+                    }
+                    if (step != SocketStep.COMPLETED) {
                         Text(
-                            instructionTitle,
-                            color = if (step == SocketStep.COMPLETED) AccentGreen else TextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
+                            "Kablo takılıp çıkarıldığında durum kendiliğinden güncellenir.",
+                            color = TextMuted,
+                            fontSize = 12.sp
                         )
-                        Text(instructionSub, color = TextMuted, fontSize = 12.sp)
                     }
+                }
+            } else {
+                val wlStatus = if (wirelessPassed) TestStatus.PASS else TestStatus.PENDING
+                FlatCard(borderColor = if (wirelessPassed) AccentGreen else AccentBlue) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Kablosuz Şarj Pedi", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        StatusTag(wlStatus.label, statusColorClean(wlStatus))
+                    }
+                    Text(
+                        if (wirelessPassed) "Kablosuz şarj bağlantısı algılandı."
+                        else "Cihazı kablosuz şarj pedinin üzerine yerleştirin. Cihaz desteklemiyorsa alttan kapatabilirsiniz.",
+                        color = TextMuted,
+                        fontSize = 12.sp
+                    )
                 }
             }
 
-            // Canli Batarya Olcumleri
-            Card(colors = CardDefaults.cardColors(containerColor = CardBg), shape = RoundedCornerShape(14.dp)) {
-                Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(
-                            Icons.Default.BatteryChargingFull,
-                            contentDescription = null,
-                            tint = if (state.isPlugged) AccentGreen else AccentBlue,
-                            modifier = Modifier.size(30.dp)
-                        )
-                        Column {
-                            Text("%${state.levelPct} — ${state.statusText}", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                            Text("Bağlantı: ${state.pluggedText}", color = if (state.isPlugged) AccentGreen else TextMuted, fontSize = 13.sp)
-                        }
-                    }
-
-                    HorizontalDivider(color = CardBorder)
-
-                    MetricRow("Batarya Sağlığı", state.healthText, if (state.isHealthy) AccentGreen else AccentRed)
-                    MetricRow("Pil Sıcaklığı", String.format(Locale.US, "%.1f °C", state.tempC), if (tempWarning) AccentRed else TextPrimary)
-                    MetricRow("Voltaj", "${state.voltageMv} mV", TextPrimary)
-                    MetricRow("Anlık Akım", "${state.currentMa} mA", AccentBlue)
-                    MetricRow("Teknoloji", state.technology, TextMuted)
-                }
+            FlatCard {
+                SectionLabel("Canlı Ölçümler")
+                KeyValueRow("Seviye ve Durum", "%${state.levelPct} (${state.statusText})", mono = true)
+                KeyValueRow("Bağlantı", state.pluggedText, if (state.isPlugged) AccentGreen else TextMuted)
+                KeyValueRow("Sağlık", state.healthText, if (state.isHealthy) AccentGreen else AccentRed)
+                KeyValueRow(
+                    "Sıcaklık",
+                    String.format(Locale.US, "%.1f C", state.tempC),
+                    if (tempWarning) AccentRed else TextPrimary,
+                    mono = true
+                )
+                KeyValueRow("Voltaj", "${state.voltageMv} mV", mono = true)
+                KeyValueRow("Anlık Akım", "${state.currentMa} mA", AccentBlue, mono = true)
+                KeyValueRow("Tahmini Güç", String.format(Locale.US, "%.2f W", state.powerWatts), mono = true)
+                KeyValueRow("Teknoloji", state.technology, TextMuted)
             }
 
             Spacer(modifier = Modifier.weight(1f))
 
             if (step != SocketStep.COMPLETED) {
-                // Yalnizca donanim bozuksa / kablo yoksa kacis butonu
                 OutlinedButton(
                     onClick = {
-                        finishedRecorded = true
+                        wiredRecorded = true
                         onResultRecorded(
                             TestResult(
                                 category = TestCategory.BATTERY,
-                                testName = "Batarya & Şarj Soketi (Otomatik)",
+                                testName = "Batarya ve Şarj Soketi",
                                 status = TestStatus.FAIL,
-                                measuredValue = "Şarj soketi algılanamadı/atlandı (${state.tempC}°C, ${state.voltageMv}mV)"
+                                measuredValue = String.format(Locale.US, "Soket doğrulanamadı (%.1f C, %d mV)", state.tempC, state.voltageMv)
                             )
                         )
                         if (onNextInFlow != null) onNextInFlow() else onBack()
                     },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CardBorder),
                     modifier = Modifier.fillMaxWidth().height(44.dp)
                 ) {
-                    Text("Soket Algılamıyor / Kablo Yok — Sorunlu İşaretle & Geç", color = AccentAmber, fontSize = 12.sp)
+                    Text("Soket Algılanmıyor (Kaldı)", color = AccentAmber, fontSize = 13.sp)
                 }
             } else if (onNextInFlow == null) {
                 Button(
                     onClick = onBack,
                     colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth().height(46.dp)
                 ) {
-                    Text("Ana Sayfaya Dön", color = NavyBg, fontWeight = FontWeight.Bold)
+                    Text("Ana Sayfaya Dön", color = NavyBg, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MetricRow(label: String, value: String, valueColor: androidx.compose.ui.graphics.Color) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = TextMuted, fontSize = 13.sp)
-        Text(value, color = valueColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }

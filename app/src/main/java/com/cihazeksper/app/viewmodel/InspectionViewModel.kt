@@ -1,13 +1,16 @@
 package com.cihazeksper.app.viewmodel
 
 import android.app.Application
+import android.view.KeyEvent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.cihazeksper.app.data.local.InspectionDatabaseHelper
 import com.cihazeksper.app.data.model.DeviceSnapshot
 import com.cihazeksper.app.data.model.Inspection
 import com.cihazeksper.app.data.model.InspectionWithResults
+import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestResult
+import com.cihazeksper.app.data.model.TestStatus
 import com.cihazeksper.app.hardware.DeviceInfoProvider
 import com.cihazeksper.app.ui.screens.calculateHealthScore
 import kotlinx.coroutines.Dispatchers
@@ -20,12 +23,15 @@ import kotlinx.coroutines.withContext
 
 enum class AppRoute {
     DASHBOARD,
+    HARDWARE_INVENTORY,
     SCREEN_TEST,
     BATTERY_TEST,
     AUDIO_TEST,
     SENSOR_TEST,
     STRESS_TEST,
-    IMEI_CAMERA_TEST,
+    STORAGE_TEST,
+    BIOMETRIC_CAMERA_TEST,
+    CONNECTIVITY_IMEI_TEST,
     REPORT,
     HISTORY
 }
@@ -41,19 +47,26 @@ data class InspectionUiState(
     val reportSaved: Boolean = false,
     val isDbBusy: Boolean = false,
     val userMessage: String? = null,
-    val errorMessage: String? = null
-)
+    val errorMessage: String? = null,
+    val volumeUpVerified: Boolean = false,
+    val volumeDownVerified: Boolean = false
+) {
+    val categoryStatuses: Map<TestCategory, TestStatus>
+        get() = sessionResults
+            .groupBy { it.category }
+            .mapValues { (_, list) ->
+                when {
+                    list.any { it.status == TestStatus.FAIL } -> TestStatus.FAIL
+                    list.any { it.status == TestStatus.WARN } -> TestStatus.WARN
+                    list.any { it.status == TestStatus.PASS } -> TestStatus.PASS
+                    else -> TestStatus.PENDING
+                }
+            }
+}
 
-/**
- * Hafta 4 AI Kod Denetimi Düzeltmesi (#1, #2, #3):
- * - Ekran döndürmede (configuration change) aktif rota, test sonuçları ve sıcaklık başlangıcı korunur.
- * - Tüm SQLite okuma/yazma/silme işlemleri Main Thread dışına (Dispatchers.IO) taşındı ve hata korumalıdır.
- * - Tek InspectionDatabaseHelper örneği yönetilir ve onCleared() içinde güvenle kapatılır.
- */
 class InspectionViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = InspectionDatabaseHelper(application.applicationContext)
-
     private val initialSnapshot = DeviceInfoProvider.readSnapshot(application.applicationContext)
 
     private val _uiState = MutableStateFlow(
@@ -74,7 +87,7 @@ class InspectionViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun navigateTo(route: AppRoute, quickFlow: Boolean = false) {
-        val snap = if (route == AppRoute.DASHBOARD || route == AppRoute.REPORT) {
+        val snap = if (route == AppRoute.DASHBOARD || route == AppRoute.REPORT || route == AppRoute.HARDWARE_INVENTORY) {
             DeviceInfoProvider.readSnapshot(getApplication())
         } else {
             _uiState.value.snapshot
@@ -118,6 +131,25 @@ class InspectionViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun onHardwareKeyDown(keyCode: Int): Boolean {
+        if (_uiState.value.route != AppRoute.BIOMETRIC_CAMERA_TEST) return false
+        return when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> {
+                _uiState.update { it.copy(volumeUpVerified = true) }
+                true
+            }
+            KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                _uiState.update { it.copy(volumeDownVerified = true) }
+                true
+            }
+            else -> false
+        }
+    }
+
+    fun resetHardwareKeys() {
+        _uiState.update { it.copy(volumeUpVerified = false, volumeDownVerified = false) }
+    }
+
     fun recordResult(result: TestResult) {
         _uiState.update { state ->
             val updated = state.sessionResults.toMutableList()
@@ -138,7 +170,7 @@ class InspectionViewModel(application: Application) : AndroidViewModel(applicati
     fun saveCurrentReportOffline() {
         val current = _uiState.value
         if (current.sessionResults.isEmpty()) {
-            _uiState.update { it.copy(errorMessage = "Kaydetmek için önce en az 1 donanım testi çalıştırın.") }
+            _uiState.update { it.copy(errorMessage = "Kaydetmek için en az bir test çalıştırın.") }
             return
         }
         if (current.isDbBusy) return
@@ -169,14 +201,14 @@ class InspectionViewModel(application: Application) : AndroidViewModel(applicati
                         history = list,
                         reportSaved = true,
                         isDbBusy = false,
-                        userMessage = "Ekspertiz raporu cihaz içi SQLite veritabanına çevrimdışı kaydedildi."
+                        userMessage = "Rapor cihaza kaydedildi."
                     )
                 }
             }.onFailure { ex ->
                 _uiState.update {
                     it.copy(
                         isDbBusy = false,
-                        errorMessage = "Rapor kaydedilemedi: ${ex.localizedMessage ?: "Cihaz depolama hatası"}"
+                        errorMessage = "Rapor kaydedilemedi: ${ex.localizedMessage ?: "Depolama hatası"}"
                     )
                 }
             }
@@ -215,7 +247,7 @@ class InspectionViewModel(application: Application) : AndroidViewModel(applicati
                 _uiState.update { it.copy(history = list) }
             }.onFailure { ex ->
                 _uiState.update {
-                    it.copy(errorMessage = "Geçmiş raporlar okunamadı: ${ex.localizedMessage ?: "SQLite hatası"}")
+                    it.copy(errorMessage = "Geçmiş okunamadı: ${ex.localizedMessage ?: "SQLite hatası"}")
                 }
             }
         }

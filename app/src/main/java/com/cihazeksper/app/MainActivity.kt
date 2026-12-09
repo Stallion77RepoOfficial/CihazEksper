@@ -1,6 +1,7 @@
 package com.cihazeksper.app
 
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -17,6 +18,18 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var viewModel: InspectionViewModel
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::viewModel.isInitialized && viewModel.uiState.value.route == AppRoute.BIOMETRIC_CAMERA_TEST) {
+            if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    viewModel.onHardwareKeyDown(event.keyCode)
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         viewModel = ViewModelProvider(this)[InspectionViewModel::class.java]
@@ -32,19 +45,29 @@ class MainActivity : ComponentActivity() {
                 when (state.route) {
                     AppRoute.DASHBOARD -> DashboardScreen(
                         snapshot = state.snapshot,
+                        categoryStatuses = state.categoryStatuses,
                         completedTestCount = state.sessionResults.size,
                         savedHistoryCount = state.history.size,
                         errorMessage = state.errorMessage,
                         onDismissError = viewModel::clearError,
                         onStartQuickFlow = viewModel::startQuickFlow,
+                        onOpenHardwareInventory = { viewModel.navigateTo(AppRoute.HARDWARE_INVENTORY) },
                         onOpenScreenTest = { viewModel.navigateTo(AppRoute.SCREEN_TEST) },
                         onOpenBatteryTest = { viewModel.navigateTo(AppRoute.BATTERY_TEST) },
                         onOpenAudioTest = { viewModel.navigateTo(AppRoute.AUDIO_TEST) },
                         onOpenSensorTest = { viewModel.navigateTo(AppRoute.SENSOR_TEST) },
                         onOpenStressTest = { viewModel.navigateTo(AppRoute.STRESS_TEST) },
-                        onOpenImeiCameraTest = { viewModel.navigateTo(AppRoute.IMEI_CAMERA_TEST) },
+                        onOpenStorageTest = { viewModel.navigateTo(AppRoute.STORAGE_TEST) },
+                        onOpenBiometricCameraTest = { viewModel.navigateTo(AppRoute.BIOMETRIC_CAMERA_TEST) },
+                        onOpenConnectivityImeiTest = { viewModel.navigateTo(AppRoute.CONNECTIVITY_IMEI_TEST) },
                         onOpenReport = { viewModel.navigateTo(AppRoute.REPORT) },
                         onOpenHistory = { viewModel.navigateTo(AppRoute.HISTORY) }
+                    )
+
+                    AppRoute.HARDWARE_INVENTORY -> HardwareInventoryScreen(
+                        snapshot = state.snapshot,
+                        onRefresh = viewModel::refreshSnapshot,
+                        onBack = viewModel::goHome
                     )
 
                     AppRoute.SCREEN_TEST -> ScreenTestScreen(
@@ -83,11 +106,30 @@ class MainActivity : ComponentActivity() {
                         onBack = viewModel::goHome,
                         onResultRecorded = viewModel::recordResult,
                         onNextInFlow = if (state.inQuickFlow) ({
-                            viewModel.navigateTo(AppRoute.IMEI_CAMERA_TEST, quickFlow = true)
+                            viewModel.navigateTo(AppRoute.STORAGE_TEST, quickFlow = true)
                         }) else null
                     )
 
-                    AppRoute.IMEI_CAMERA_TEST -> ImeiCameraConnectivityScreen(
+                    AppRoute.STORAGE_TEST -> StorageBenchmarkScreen(
+                        onBack = viewModel::goHome,
+                        onResultRecorded = viewModel::recordResult,
+                        onNextInFlow = if (state.inQuickFlow) ({
+                            viewModel.navigateTo(AppRoute.BIOMETRIC_CAMERA_TEST, quickFlow = true)
+                        }) else null
+                    )
+
+                    AppRoute.BIOMETRIC_CAMERA_TEST -> BiometricCameraKeysScreen(
+                        volumeUpVerified = state.volumeUpVerified,
+                        volumeDownVerified = state.volumeDownVerified,
+                        onResetKeys = viewModel::resetHardwareKeys,
+                        onBack = viewModel::goHome,
+                        onResultRecorded = viewModel::recordResult,
+                        onNextInFlow = if (state.inQuickFlow) ({
+                            viewModel.navigateTo(AppRoute.CONNECTIVITY_IMEI_TEST, quickFlow = true)
+                        }) else null
+                    )
+
+                    AppRoute.CONNECTIVITY_IMEI_TEST -> ConnectivityImeiScreen(
                         onBack = viewModel::goHome,
                         onResultRecorded = viewModel::recordResult,
                         onImeiStatusUpdated = viewModel::updateImeiStatus,

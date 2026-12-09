@@ -1,5 +1,6 @@
 package com.cihazeksper.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,17 +10,17 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -27,14 +28,21 @@ import androidx.compose.ui.unit.sp
 import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
+import com.cihazeksper.app.ui.components.*
 import com.cihazeksper.app.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlin.math.floor
 
 private enum class ScreenSubTest(val title: String) {
-    TOUCH_GRID("1. Dokunmatik"),
-    MULTI_TOUCH("2. Çoklu Dokunma"),
-    DEAD_PIXEL("3. Ölü Piksel")
+    TOUCH_GRID("Dokunmatik"),
+    MULTI_TOUCH("Çoklu Dokunma"),
+    DEAD_PIXEL("Ölü Piksel")
+}
+
+private enum class GridDensity(val label: String, val cols: Int, val rows: Int) {
+    SMALL("5x8", 5, 8),
+    MEDIUM("6x9", 6, 9),
+    LARGE("8x12", 8, 12)
 }
 
 @Composable
@@ -44,26 +52,29 @@ fun ScreenTestScreen(
     onNextInFlow: (() -> Unit)? = null
 ) {
     var activeTab by remember { mutableStateOf(ScreenSubTest.TOUCH_GRID) }
+    var gridDensityName by rememberSaveable { mutableStateOf(GridDensity.MEDIUM.name) }
+    val gridDensity = remember(gridDensityName) { GridDensity.valueOf(gridDensityName) }
+    var requiredFingers by rememberSaveable { mutableIntStateOf(2) }
+
     var fullScreenPixelIndex by remember { mutableStateOf<Int?>(null) }
     var pixelSweepDone by remember { mutableStateOf(false) }
 
     var touchGridStatus by remember { mutableStateOf(TestStatus.PENDING) }
     var multiTouchStatus by remember { mutableStateOf(TestStatus.PENDING) }
     var deadPixelStatus by remember { mutableStateOf(TestStatus.PENDING) }
-    var maxFingersSeen by remember { mutableStateOf(0) }
+    var maxFingersSeen by remember { mutableIntStateOf(0) }
 
     val pixelColors = remember {
         listOf(
-            "Kırmızı (#FF0000)" to Color.Red,
-            "Yeşil (#00FF00)" to Color.Green,
-            "Mavi (#0000FF)" to Color.Blue,
-            "Beyaz (#FFFFFF)" to Color.White,
-            "Siyah (#000000)" to Color.Black,
-            "Gri (#808080)" to Color.Gray
+            "Kırmızı" to Color.Red,
+            "Yeşil" to Color.Green,
+            "Mavi" to Color.Blue,
+            "Beyaz" to Color.White,
+            "Siyah" to Color.Black,
+            "Gri" to Color.Gray
         )
     }
 
-    // Tam ekran olu piksel taramasi
     if (fullScreenPixelIndex != null) {
         val idx = fullScreenPixelIndex!!
         val (label, color) = pixelColors[idx]
@@ -83,7 +94,7 @@ fun ScreenTestScreen(
             contentAlignment = Alignment.BottomCenter
         ) {
             Text(
-                text = "$label (${idx + 1}/${pixelColors.size}) — Sonraki renk için dokun",
+                text = "$label (${idx + 1}/${pixelColors.size}) Sonraki için dokunun",
                 color = textColor.copy(alpha = 0.72f),
                 fontSize = 13.sp,
                 modifier = Modifier.padding(bottom = 36.dp)
@@ -92,26 +103,23 @@ fun ScreenTestScreen(
         return
     }
 
-    // Touch-Grid otomatik gecince 900ms sonra otomatik Coklu Dokunmaya gec
     LaunchedEffect(touchGridStatus) {
         if (touchGridStatus == TestStatus.PASS && activeTab == ScreenSubTest.TOUCH_GRID) {
-            delay(900L)
+            delay(700L)
             activeTab = ScreenSubTest.MULTI_TOUCH
         }
     }
 
-    // Multi-Touch otomatik gecince 1000ms sonra otomatik Olu Piksele gec
     LaunchedEffect(multiTouchStatus) {
         if (multiTouchStatus == TestStatus.PASS && activeTab == ScreenSubTest.MULTI_TOUCH) {
-            delay(1000L)
+            delay(700L)
             activeTab = ScreenSubTest.DEAD_PIXEL
         }
     }
 
-    // 3. asama da bitince hizli akistaysa otomatik Batarya/Sarj testine gec
     LaunchedEffect(deadPixelStatus) {
         if (deadPixelStatus != TestStatus.PENDING && onNextInFlow != null) {
-            delay(900L)
+            delay(700L)
             onNextInFlow()
         }
     }
@@ -124,17 +132,12 @@ fun ScreenTestScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = TextPrimary)
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Ekran & Dokunmatik Testi", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                    Text("Otomatik doğrulamalı 3 aşamalı ekran testi", color = TextMuted, fontSize = 12.sp)
-                }
-            }
+            DiagnosticTopBar(
+                title = "Ekran",
+                subtitle = "Dokunmatik ızgara, çoklu dokunma ve ölü piksel",
+                onBack = onBack
+            )
 
-            // Asama gostergesi
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ScreenSubTest.entries.forEach { tab ->
                     val selected = tab == activeTab
@@ -146,15 +149,16 @@ fun ScreenTestScreen(
                     Surface(
                         onClick = { activeTab = tab },
                         color = if (selected) AccentBlue else CardBg,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, if (selected) AccentBlue else CardBorder),
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(
                             modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text(tab.title, color = if (selected) NavyBg else TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                            Text(st.label, color = if (selected) NavyBg.copy(alpha = 0.8f) else statusColor(st), fontSize = 10.sp)
+                            Text(tab.title, color = if (selected) Color.White else TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(st.label, color = if (selected) Color.White.copy(alpha = 0.85f) else statusColorClean(st), fontSize = 10.sp)
                         }
                     }
                 }
@@ -164,16 +168,21 @@ fun ScreenTestScreen(
                 when (activeTab) {
                     ScreenSubTest.TOUCH_GRID -> {
                         TouchGridAutoPanel(
+                            density = gridDensity,
                             passed = touchGridStatus == TestStatus.PASS,
+                            onChangeDensity = {
+                                gridDensityName = it.name
+                                touchGridStatus = TestStatus.PENDING
+                            },
                             onAutoPassed = { pct ->
                                 if (touchGridStatus == TestStatus.PENDING) {
                                     touchGridStatus = TestStatus.PASS
                                     onResultRecorded(
                                         TestResult(
                                             category = TestCategory.SCREEN,
-                                            testName = "Dokunmatik Izgara (Otomatik)",
+                                            testName = "Dokunmatik Izgara",
                                             status = TestStatus.PASS,
-                                            measuredValue = "%$pct hücre otomatik doğrulandı"
+                                            measuredValue = "${gridDensity.label}, %$pct tarandı"
                                         )
                                     )
                                 }
@@ -183,9 +192,9 @@ fun ScreenTestScreen(
                                 onResultRecorded(
                                     TestResult(
                                         category = TestCategory.SCREEN,
-                                        testName = "Dokunmatik Izgara (Otomatik)",
+                                        testName = "Dokunmatik Izgara",
                                         status = TestStatus.FAIL,
-                                        measuredValue = "Ölü bölge / eksik tarama (%$pct)"
+                                        measuredValue = "${gridDensity.label}, eksik tarama (%$pct)"
                                     )
                                 )
                                 activeTab = ScreenSubTest.MULTI_TOUCH
@@ -195,18 +204,24 @@ fun ScreenTestScreen(
 
                     ScreenSubTest.MULTI_TOUCH -> {
                         MultiTouchAutoPanel(
+                            targetFingers = requiredFingers,
                             maxFingers = maxFingersSeen,
                             passed = multiTouchStatus == TestStatus.PASS,
+                            onChangeTarget = {
+                                requiredFingers = it
+                                maxFingersSeen = 0
+                                multiTouchStatus = TestStatus.PENDING
+                            },
                             onFingersDetected = { count ->
                                 if (count > maxFingersSeen) maxFingersSeen = count
-                                if (count >= 2 && multiTouchStatus == TestStatus.PENDING) {
+                                if (count >= requiredFingers && multiTouchStatus == TestStatus.PENDING) {
                                     multiTouchStatus = TestStatus.PASS
                                     onResultRecorded(
                                         TestResult(
                                             category = TestCategory.SCREEN,
-                                            testName = "Çoklu Dokunma (Otomatik)",
+                                            testName = "Çoklu Dokunma",
                                             status = TestStatus.PASS,
-                                            measuredValue = "Aynı anda $count parmak algılandı"
+                                            measuredValue = "$count parmak algılandı"
                                         )
                                     )
                                 }
@@ -216,9 +231,9 @@ fun ScreenTestScreen(
                                 onResultRecorded(
                                     TestResult(
                                         category = TestCategory.SCREEN,
-                                        testName = "Çoklu Dokunma (Otomatik)",
+                                        testName = "Çoklu Dokunma",
                                         status = TestStatus.FAIL,
-                                        measuredValue = "Çoklu dokunma algılanamadı (Maks $maxFingersSeen)"
+                                        measuredValue = "Hedef $requiredFingers, algılanan $maxFingersSeen"
                                     )
                                 )
                                 activeTab = ScreenSubTest.DEAD_PIXEL
@@ -236,9 +251,9 @@ fun ScreenTestScreen(
                                 onResultRecorded(
                                     TestResult(
                                         category = TestCategory.SCREEN,
-                                        testName = "Ölü Piksel & Yanık (RGB)",
+                                        testName = "Ölü Piksel",
                                         status = st,
-                                        measuredValue = if (st == TestStatus.PASS) "6/6 tam ekran renk temiz" else "Ölü piksel / AMOLED yanığı tespit edildi"
+                                        measuredValue = if (st == TestStatus.PASS) "6 renk temiz" else "Ölü piksel veya yanık var"
                                     )
                                 )
                             }
@@ -252,14 +267,16 @@ fun ScreenTestScreen(
 
 @Composable
 private fun TouchGridAutoPanel(
+    density: GridDensity,
     passed: Boolean,
+    onChangeDensity: (GridDensity) -> Unit,
     onAutoPassed: (Int) -> Unit,
     onSkipFailed: (Int) -> Unit
 ) {
-    val cols = 6
-    val rows = 9
+    val cols = density.cols
+    val rows = density.rows
     val total = cols * rows
-    var touchedCells by remember { mutableStateOf(setOf<Int>()) }
+    var touchedCells by remember(density) { mutableStateOf(setOf<Int>()) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
 
     fun markPoint(offset: Offset) {
@@ -280,19 +297,27 @@ private fun TouchGridAutoPanel(
     val pct = (touchedCells.size * 100) / total
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OptionRow(
+            label = "Izgara Yoğunluğu",
+            options = GridDensity.entries.map { it to it.label },
+            selected = density,
+            onSelect = onChangeDensity
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                if (passed) "✓ Dokunmatik Izgara Doğrulandı! Geçiliyor..." else "Parmağını tüm karelerde gezdir: %$pct (${touchedCells.size}/$total)",
+                text = if (passed) "Geçti" else "Tüm kareleri tarayın: %$pct (${touchedCells.size}/$total)",
                 color = if (passed) AccentGreen else TextPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                fontFamily = if (passed) FontFamily.Default else FontFamily.Monospace
             )
-            IconButton(onClick = { touchedCells = emptySet() }) {
-                Icon(Icons.Default.Refresh, contentDescription = "Sıfırla", tint = AccentBlue)
+            IconButton(onClick = { touchedCells = emptySet() }, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Default.Refresh, contentDescription = "Sıfırla", tint = AccentBlue, modifier = Modifier.size(18.dp))
             }
         }
 
@@ -303,10 +328,10 @@ private fun TouchGridAutoPanel(
                 .background(CardBg, RoundedCornerShape(10.dp))
                 .border(1.dp, if (passed) AccentGreen else CardBorder, RoundedCornerShape(10.dp))
                 .onSizeChanged { boxSize = it }
-                .pointerInput(Unit) {
+                .pointerInput(density) {
                     detectTapGestures { offset -> markPoint(offset) }
                 }
-                .pointerInput(Unit) {
+                .pointerInput(density) {
                     detectDragGestures { change, _ ->
                         change.consume()
                         markPoint(change.position)
@@ -321,15 +346,15 @@ private fun TouchGridAutoPanel(
                         val idx = r * cols + c
                         val hit = idx in touchedCells
                         drawRect(
-                            color = if (hit) AccentGreen.copy(alpha = 0.78f) else Color.Transparent,
-                            topLeft = Offset(c * cellW + 2f, r * cellH + 2f),
-                            size = androidx.compose.ui.geometry.Size(cellW - 4f, cellH - 4f)
+                            color = if (hit) AccentGreen.copy(alpha = 0.72f) else Color.Transparent,
+                            topLeft = Offset(c * cellW + 1.5f, r * cellH + 1.5f),
+                            size = androidx.compose.ui.geometry.Size(cellW - 3f, cellH - 3f)
                         )
                         drawRect(
                             color = CardBorder,
                             topLeft = Offset(c * cellW, r * cellH),
                             size = androidx.compose.ui.geometry.Size(cellW, cellH),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f)
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1f)
                         )
                     }
                 }
@@ -339,10 +364,11 @@ private fun TouchGridAutoPanel(
         if (!passed) {
             OutlinedButton(
                 onClick = { onSkipFailed(pct) },
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().height(42.dp)
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, CardBorder),
+                modifier = Modifier.fillMaxWidth().height(40.dp)
             ) {
-                Text("Ölü Bölge Var / Boyanmıyor — Sorunlu İşaretle & Geç", color = AccentAmber, fontSize = 12.sp)
+                Text("Ölü Bölge Var (Kaldı)", color = AccentAmber, fontSize = 12.5.sp)
             }
         }
     }
@@ -350,32 +376,43 @@ private fun TouchGridAutoPanel(
 
 @Composable
 private fun MultiTouchAutoPanel(
+    targetFingers: Int,
     maxFingers: Int,
     passed: Boolean,
+    onChangeTarget: (Int) -> Unit,
     onFingersDetected: (Int) -> Unit,
     onSkipFailed: () -> Unit
 ) {
     var activePoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (passed) Icon(Icons.Default.CheckCircle, contentDescription = null, tint = AccentGreen)
+        OptionRow(
+            label = "Hedef Parmak Sayısı",
+            options = listOf(2 to "2 Parmak", 3 to "3 Parmak", 5 to "5 Parmak"),
+            selected = targetFingers,
+            onSelect = onChangeTarget
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                if (passed) "✓ Çoklu Dokunma Doğrulandı ($maxFingers parmak)! Geçiliyor..."
-                else "Aynı anda 2 veya daha fazla parmağınızı ekrana koyun (Maks: $maxFingers)",
-                color = if (passed) AccentGreen else TextPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
+                if (passed) "Algılanan: $maxFingers parmak" else "Aynı anda $targetFingers parmakla dokunun (Maks: $maxFingers)",
+                color = TextPrimary,
+                fontSize = 12.5.sp
             )
+            StatusTag(if (passed) "Geçti" else "Bekliyor", if (passed) AccentGreen else TextMuted)
         }
 
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(CardBg, RoundedCornerShape(12.dp))
-                .border(1.dp, if (passed) AccentGreen else CardBorder, RoundedCornerShape(12.dp))
-                .pointerInput(Unit) {
+                .background(CardBg, RoundedCornerShape(10.dp))
+                .border(1.dp, if (passed) AccentGreen else CardBorder, RoundedCornerShape(10.dp))
+                .pointerInput(targetFingers) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent()
@@ -391,16 +428,15 @@ private fun MultiTouchAutoPanel(
         ) {
             if (activePoints.isEmpty()) {
                 Text(
-                    if (passed) "✓ $maxFingers Parmak Algılandı" else "Buraya 2+ parmakla aynı anda dokunun",
+                    if (passed) "Geçti ($maxFingers parmak)" else "$targetFingers parmakla ekrana dokunun",
                     color = if (passed) AccentGreen else TextMuted,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 14.sp
                 )
             }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 activePoints.forEach { pt ->
-                    drawCircle(color = AccentBlue.copy(alpha = 0.45f), radius = 58f, center = pt)
-                    drawCircle(color = AccentBlue, radius = 20f, center = pt)
+                    drawCircle(color = AccentBlue.copy(alpha = 0.35f), radius = 56f, center = pt)
+                    drawCircle(color = AccentBlue, radius = 18f, center = pt)
                 }
             }
         }
@@ -408,10 +444,11 @@ private fun MultiTouchAutoPanel(
         if (!passed) {
             OutlinedButton(
                 onClick = onSkipFailed,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().height(42.dp)
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, CardBorder),
+                modifier = Modifier.fillMaxWidth().height(40.dp)
             ) {
-                Text("Çoklu Dokunma Algılamıyor — Sorunlu İşaretle & Geç", color = AccentAmber, fontSize = 12.sp)
+                Text("Algılanmadı (Kaldı)", color = AccentAmber, fontSize = 12.5.sp)
             }
         }
     }
@@ -424,75 +461,71 @@ private fun DeadPixelPanel(
     onStartFullScreen: () -> Unit,
     onMark: (TestStatus) -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = CardBg),
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxSize()
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+    FlatCard(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Tam Ekran Ölü Piksel ve Yanık Kontrolü", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "Ölü piksel ve ekran yanığı yalnızca görsel olarak tespit edilir. 6 tam ekran rengi sırayla inceleyin; ardından tek dokunuşla sonucu tamamlayın.",
-                color = TextMuted,
-                fontSize = 13.sp
-            )
+            Text("Tam Ekran Renk Taraması", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            StatusTag(status.label, statusColorClean(status))
+        }
+        Text(
+            "6 tam ekran renkte ölü piksel, gölge veya ekran yanığı olup olmadığını kontrol edin.",
+            color = TextMuted,
+            fontSize = 12.5.sp
+        )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                listOf(Color.Red, Color.Green, Color.Blue, Color.White, Color.Black, Color.Gray).forEach { c ->
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(28.dp)
-                            .background(c, RoundedCornerShape(6.dp))
-                            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
-                    )
-                }
-            }
-
-            Button(
-                onClick = onStartFullScreen,
-                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().height(50.dp)
-            ) {
-                Text(
-                    if (sweepDone) "Renk Testini Tekrar Aç" else "Tam Ekran 6 Renk Taramasını Başlat",
-                    color = NavyBg,
-                    fontWeight = FontWeight.Bold
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf(Color.Red, Color.Green, Color.Blue, Color.White, Color.Black, Color.Gray).forEach { c ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(26.dp)
+                        .background(c, RoundedCornerShape(6.dp))
+                        .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
                 )
             }
+        }
 
-            Spacer(modifier = Modifier.weight(1f))
+        Button(
+            onClick = onStartFullScreen,
+            colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth().height(44.dp)
+        ) {
+            Text(
+                if (sweepDone) "Renk Taramasını Tekrarla" else "6 Renk Taramasını Başlat",
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.5.sp
+            )
+        }
 
-            if (sweepDone || status != TestStatus.PENDING) {
-                Text("6 rengi incelediniz — ekranda ölü piksel veya yanık gördünüz mü?", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(
-                        onClick = { onMark(TestStatus.PASS) },
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
-                        modifier = Modifier.weight(1f).height(46.dp)
-                    ) {
-                        Text("Hayır, Ekran Temiz", color = NavyBg, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
-                    Button(
-                        onClick = { onMark(TestStatus.FAIL) },
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
-                        modifier = Modifier.weight(1f).height(46.dp)
-                    ) {
-                        Text("Evet, Kusur Var", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
+        Spacer(modifier = Modifier.weight(1f))
+
+        if (sweepDone || status != TestStatus.PENDING) {
+            Text("Ekranda ölü piksel veya yanık var mı?", color = TextPrimary, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = { onMark(TestStatus.PASS) },
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.weight(1f).height(44.dp)
+                ) {
+                    Text("Ekran Temiz", color = NavyBg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                }
+                Button(
+                    onClick = { onMark(TestStatus.FAIL) },
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.weight(1f).height(44.dp)
+                ) {
+                    Text("Kusur Var", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
             }
         }
     }
 }
 
-fun statusColor(status: TestStatus): Color = when (status) {
-    TestStatus.PASS -> AccentGreen
-    TestStatus.WARN -> AccentAmber
-    TestStatus.FAIL -> AccentRed
-    TestStatus.PENDING -> TextMuted
-}
+fun statusColor(status: TestStatus): Color = statusColorClean(status)
