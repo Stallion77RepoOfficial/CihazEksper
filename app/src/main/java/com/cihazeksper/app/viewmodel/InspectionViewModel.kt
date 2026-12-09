@@ -1,0 +1,232 @@
+package com.cihazeksper.app.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.cihazeksper.app.data.local.InspectionDatabaseHelper
+import com.cihazeksper.app.data.model.DeviceSnapshot
+import com.cihazeksper.app.data.model.Inspection
+import com.cihazeksper.app.data.model.InspectionWithResults
+import com.cihazeksper.app.data.model.TestResult
+import com.cihazeksper.app.hardware.DeviceInfoProvider
+import com.cihazeksper.app.ui.screens.calculateHealthScore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class AppRoute {
+    DASHBOARD,
+    SCREEN_TEST,
+    BATTERY_TEST,
+    AUDIO_TEST,
+    SENSOR_TEST,
+    STRESS_TEST,
+    IMEI_CAMERA_TEST,
+    REPORT,
+    HISTORY
+}
+
+data class InspectionUiState(
+    val route: AppRoute = AppRoute.DASHBOARD,
+    val inQuickFlow: Boolean = false,
+    val snapshot: DeviceSnapshot,
+    val sessionStartTempC: Float,
+    val sessionResults: List<TestResult> = emptyList(),
+    val imeiStatus: String = "Kontrol edilmedi",
+    val history: List<InspectionWithResults> = emptyList(),
+    val reportSaved: Boolean = false,
+    val isDbBusy: Boolean = false,
+    val userMessage: String? = null,
+    val errorMessage: String? = null
+)
+
+/**
+ * Hafta 4 AI Kod Denetimi Düzeltmesi (#1, #2, #3):
+ * - Ekran döndürmede (configuration change) aktif rota, test sonuçları ve sıcaklık başlangıcı korunur.
+ * - Tüm SQLite okuma/yazma/silme işlemleri Main Thread dışına (Dispatchers.IO) taşındı ve hata korumalıdır.
+ * - Tek InspectionDatabaseHelper örneği yönetilir ve onCleared() içinde güvenle kapatılır.
+ */
+class InspectionViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val db = InspectionDatabaseHelper(application.applicationContext)
+
+    private val initialSnapshot = DeviceInfoProvider.readSnapshot(application.applicationContext)
+
+    private val _uiState = MutableStateFlow(
+        InspectionUiState(
+            snapshot = initialSnapshot,
+            sessionStartTempC = initialSnapshot.batteryTempC
+        )
+    )
+    val uiState: StateFlow<InspectionUiState> = _uiState.asStateFlow()
+
+    init {
+        loadHistoryAsync()
+    }
+
+    fun refreshSnapshot() {
+        val snap = DeviceInfoProvider.readSnapshot(getApplication())
+        _uiState.update { it.copy(snapshot = snap) }
+    }
+
+    fun navigateTo(route: AppRoute, quickFlow: Boolean = false) {
+        val snap = if (route == AppRoute.DASHBOARD || route == AppRoute.REPORT) {
+            DeviceInfoProvider.readSnapshot(getApplication())
+        } else {
+            _uiState.value.snapshot
+        }
+        _uiState.update {
+            it.copy(
+                route = route,
+                inQuickFlow = quickFlow,
+                snapshot = snap,
+                errorMessage = null
+            )
+        }
+        if (route == AppRoute.HISTORY) {
+            loadHistoryAsync()
+        }
+    }
+
+    fun startQuickFlow() {
+        val snap = DeviceInfoProvider.readSnapshot(getApplication())
+        _uiState.update {
+            it.copy(
+                route = AppRoute.SCREEN_TEST,
+                inQuickFlow = true,
+                snapshot = snap,
+                sessionStartTempC = snap.batteryTempC,
+                errorMessage = null,
+                userMessage = null
+            )
+        }
+    }
+
+    fun goHome() {
+        val snap = DeviceInfoProvider.readSnapshot(getApplication())
+        _uiState.update {
+            it.copy(
+                route = AppRoute.DASHBOARD,
+                inQuickFlow = false,
+                snapshot = snap,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun recordResult(result: TestResult) {
+        _uiState.update { state ->
+            val updated = state.sessionResults.toMutableList()
+            val idx = updated.indexOfFirst { it.testName == result.testName }
+            if (idx >= 0) updated[idx] = result else updated.add(result)
+            state.copy(
+                sessionResults = updated,
+                reportSaved = false,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun updateImeiStatus(status: String) {
+        _uiState.update { it.copy(imeiStatus = status, reportSaved = false) }
+    }
+
+    fun saveCurrentReportOffline() {
+        val current = _uiState.value
+        if (current.sessionResults.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "Kaydetmek için önce en az 1 donanım testi çalıştırın.") }
+            return
+        }
+        if (current.isDbBusy) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDbBusy = true, errorMessage = null, userMessage = null) }
+            val latestSnap = DeviceInfoProvider.readSnapshot(getApplication())
+            val score = calculateHealthScore(current.sessionResults)
+            val inspection = Inspection(
+                deviceModel = latestSnap.deviceModel,
+                androidVersion = latestSnap.androidVersion,
+                createdAtEpochMs = System.currentTimeMillis(),
+                healthScore = score,
+                batteryTempStartC = current.sessionStartTempC,
+                batteryTempEndC = latestSnap.batteryTempC,
+                imeiStatus = current.imeiStatus
+            )
+            val saveRes = withContext(Dispatchers.IO) {
+                runCatching {
+                    db.saveInspection(inspection, current.sessionResults, latestSnap)
+                    db.loadAllInspections()
+                }
+            }
+            saveRes.onSuccess { list ->
+                _uiState.update {
+                    it.copy(
+                        snapshot = latestSnap,
+                        history = list,
+                        reportSaved = true,
+                        isDbBusy = false,
+                        userMessage = "Ekspertiz raporu cihaz içi SQLite veritabanına çevrimdışı kaydedildi."
+                    )
+                }
+            }.onFailure { ex ->
+                _uiState.update {
+                    it.copy(
+                        isDbBusy = false,
+                        errorMessage = "Rapor kaydedilemedi: ${ex.localizedMessage ?: "Cihaz depolama hatası"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteHistoryItem(inspectionId: Long) {
+        if (_uiState.value.isDbBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDbBusy = true, errorMessage = null) }
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    db.deleteInspection(inspectionId)
+                    db.loadAllInspections()
+                }
+            }
+            res.onSuccess { list ->
+                _uiState.update { it.copy(history = list, isDbBusy = false) }
+            }.onFailure { ex ->
+                _uiState.update {
+                    it.copy(
+                        isDbBusy = false,
+                        errorMessage = "Kayıt silinemedi: ${ex.localizedMessage ?: "Veritabanı hatası"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadHistoryAsync() {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { db.loadAllInspections() }
+            }
+            res.onSuccess { list ->
+                _uiState.update { it.copy(history = list) }
+            }.onFailure { ex ->
+                _uiState.update {
+                    it.copy(errorMessage = "Geçmiş raporlar okunamadı: ${ex.localizedMessage ?: "SQLite hatası"}")
+                }
+            }
+        }
+    }
+
+    fun clearError() {
+        _uiState.update { it.copy(errorMessage = null) }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        runCatching { db.close() }
+    }
+}

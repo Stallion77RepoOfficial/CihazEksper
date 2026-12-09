@@ -24,18 +24,18 @@ fun DashboardScreen(
     snapshot: DeviceSnapshot,
     completedTestCount: Int,
     savedHistoryCount: Int,
+    errorMessage: String? = null,
+    onDismissError: () -> Unit = {},
     onStartQuickFlow: () -> Unit,
     onOpenScreenTest: () -> Unit,
     onOpenBatteryTest: () -> Unit,
     onOpenAudioTest: () -> Unit,
     onOpenSensorTest: () -> Unit,
+    onOpenStressTest: () -> Unit,
+    onOpenImeiCameraTest: () -> Unit,
     onOpenReport: () -> Unit,
     onOpenHistory: () -> Unit
 ) {
-    var infoBanner by remember {
-        mutableStateOf("Hafta 3 Aktif: Ekran, Batarya/Şarj, Hoparlör/Mikrofon/Titreşim, Tüm Sensörler ve Offline SQLite Rapor çalışıyor.")
-    }
-
     Scaffold(containerColor = NavyBg) { padding ->
         Column(
             modifier = Modifier
@@ -45,7 +45,7 @@ fun DashboardScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Ust Baslik + Offline Rozeti
+            // Ust Baslik + Offline / Ag Durumu Rozeti
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -60,12 +60,31 @@ fun DashboardScreen(
                     shape = RoundedCornerShape(20.dp)
                 ) {
                     Text(
-                        text = "● OFFLINE HAZIR",
+                        text = if (snapshot.hasInternet) "● OFFLINE HAZIR" else "● ÇEVRİMDIŞI MOD",
                         color = AccentGreen,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
+                }
+            }
+
+            errorMessage?.let { err ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = AccentRed.copy(alpha = 0.16f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(err, color = AccentRed, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
+                        TextButton(onClick = onDismissError) {
+                            Text("Kapat", color = TextPrimary, fontSize = 11.sp)
+                        }
+                    }
                 }
             }
 
@@ -76,8 +95,22 @@ fun DashboardScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(snapshot.deviceModel, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text(snapshot.androidVersion, color = TextMuted, fontSize = 12.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(snapshot.deviceModel, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text(snapshot.androidVersion, color = TextMuted, fontSize = 12.sp)
+                        }
+                        Text(
+                            text = snapshot.networkLabel,
+                            color = if (snapshot.hasInternet) AccentBlue else AccentAmber,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         InfoPill("RAM", snapshot.totalRamGb)
@@ -100,8 +133,8 @@ fun DashboardScreen(
                 Text("2 DK HIZLI EKSPERTİZ BAŞLAT", color = NavyBg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
 
-            // Aktif Hafta 3 Test Modulleri
-            Text("Aktif Donanım Testleri (Hafta 3)", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            // Aktif Donanim Testleri (Cekirdek Ozellik 1)
+            Text("Donanım & Sensör Testleri (Çekirdek Özellik 1)", color = TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ModuleCard(
@@ -125,7 +158,7 @@ fun DashboardScreen(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ModuleCard(
                     title = "Hoparlör & Ses",
-                    subtitle = "Stereo, Mikrofon, Titreşim",
+                    subtitle = "Loopback, Mic, Titreşim",
                     icon = Icons.AutoMirrored.Filled.VolumeUp,
                     active = true,
                     modifier = Modifier.weight(1f),
@@ -141,7 +174,31 @@ fun DashboardScreen(
                 )
             }
 
+            // Hafta 4 Cekirdek Ozellik 2 — Artik TAM AKTIF!
+            Text("Stres, IMEI & Kamera Testleri (Çekirdek Özellik 2)", color = TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ModuleCard(
+                    title = "CPU / GPU / RAM",
+                    subtitle = "Stres, FPS & Throttling",
+                    icon = Icons.Default.Speed,
+                    active = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenStressTest
+                )
+                ModuleCard(
+                    title = "IMEI & Kamera",
+                    subtitle = "Luhn, BTK, Flaş & Ağ",
+                    icon = Icons.Default.VerifiedUser,
+                    active = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenImeiCameraTest
+                )
+            }
+
             // Rapor & Gecmis
+            Text("Ekspertiz Raporu & Offline Arşiv", color = TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ModuleCard(
                     title = "Ekspertiz Raporu",
@@ -161,35 +218,21 @@ fun DashboardScreen(
                 )
             }
 
-            // Hafta 4 Cekirdek Ozellik 2 Kartlari
-            Text("Hafta 4 Modülleri (Çekirdek Özellik 2)", color = TextMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ModuleCard(
-                    title = "CPU / GPU / RAM",
-                    subtitle = "Stres & Throttling (H4)",
-                    icon = Icons.Default.Speed,
-                    active = false,
-                    modifier = Modifier.weight(1f),
-                    onClick = { infoBanner = "CPU/GPU/RAM stres ve ısınma testi kılavuza göre Hafta 4'te (Çekirdek Özellik 2) eklenecek." }
-                )
-                ModuleCard(
-                    title = "IMEI & Kamera",
-                    subtitle = "Luhn + BTK + Flaş (H4)",
-                    icon = Icons.Default.VerifiedUser,
-                    active = false,
-                    modifier = Modifier.weight(1f),
-                    onClick = { infoBanner = "IMEI Luhn/BTK kontrolü ve Kamera/Bağlantı testleri Hafta 4'te eklenecek." }
-                )
-            }
-
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(CardBg, RoundedCornerShape(10.dp))
                     .padding(12.dp)
             ) {
-                Text(text = infoBanner, color = TextMuted, fontSize = 11.5.sp)
+                Text(
+                    text = if (snapshot.hasInternet) {
+                        "Tüm donanım, stres, IMEI Luhn, kamera ve SQLite rapor modülleri aktif. İnternet olmadan da %100 çalışır."
+                    } else {
+                        "Çevrimdışı mod aktif: Tüm donanım testleri, CPU/GPU/RAM stres, IMEI Luhn ve SQLite kayıt internetsiz tam çalışır."
+                    },
+                    color = TextMuted,
+                    fontSize = 11.5.sp
+                )
             }
         }
     }

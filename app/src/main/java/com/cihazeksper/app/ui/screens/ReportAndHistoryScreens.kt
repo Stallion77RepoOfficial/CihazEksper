@@ -40,13 +40,18 @@ fun calculateHealthScore(results: List<TestResult>): Int {
 @Composable
 fun ReportSummaryScreen(
     snapshot: DeviceSnapshot,
+    sessionStartTempC: Float,
+    imeiStatus: String,
     results: List<TestResult>,
+    saved: Boolean,
+    isSaving: Boolean,
+    errorMessage: String?,
+    userMessage: String?,
     onSaveOffline: () -> Unit,
     onOpenHistory: () -> Unit,
     onBack: () -> Unit
 ) {
     val score = remember(results) { calculateHealthScore(results) }
-    var saved by remember { mutableStateOf(false) }
 
     val scoreColor = when {
         score >= 80 -> AccentGreen
@@ -69,6 +74,18 @@ fun ReportSummaryScreen(
                 Column {
                     Text("Ekspertiz Raporu (Offline)", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                     Text("${snapshot.deviceModel} • ${results.size} test kaydı", color = TextMuted, fontSize = 12.sp)
+                }
+            }
+
+            errorMessage?.let { err ->
+                Surface(color = AccentRed.copy(alpha = 0.15f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(err, color = AccentRed, fontSize = 12.sp, modifier = Modifier.padding(10.dp))
+                }
+            }
+
+            userMessage?.let { msg ->
+                Surface(color = AccentGreen.copy(alpha = 0.15f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(msg, color = AccentGreen, fontSize = 12.sp, modifier = Modifier.padding(10.dp))
                 }
             }
 
@@ -108,7 +125,16 @@ fun ReportSummaryScreen(
                         val warnCount = results.count { it.status == TestStatus.WARN }
                         val failCount = results.count { it.status == TestStatus.FAIL }
                         Text("Geçti: $passCount  •  Uyarı: $warnCount  •  Sorunlu: $failCount", color = TextMuted, fontSize = 12.sp)
-                        Text("Pil Sıcaklığı: ${snapshot.batteryTempC}°C  •  RAM: ${snapshot.totalRamGb}", color = TextMuted, fontSize = 11.sp)
+                        val tempDelta = snapshot.batteryTempC - sessionStartTempC
+                        Text(
+                            String.format(
+                                Locale.US,
+                                "Pil Isısı: %.1f→%.1f°C (%+.1f°C)  •  IMEI: %s",
+                                sessionStartTempC, snapshot.batteryTempC, tempDelta, imeiStatus
+                            ),
+                            color = TextMuted,
+                            fontSize = 10.8.sp
+                        )
                     }
                 }
             }
@@ -147,18 +173,23 @@ fun ReportSummaryScreen(
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
-                    onClick = {
-                        onSaveOffline()
-                        saved = true
-                    },
-                    enabled = results.isNotEmpty() && !saved,
+                    onClick = onSaveOffline,
+                    enabled = results.isNotEmpty() && !saved && !isSaving,
                     colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f).height(48.dp)
                 ) {
                     Icon(Icons.Default.Save, contentDescription = null, tint = NavyBg)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (saved) "SQLite'a Kaydedildi ✓" else "Offline Kaydet", color = NavyBg, fontWeight = FontWeight.Bold)
+                    Text(
+                        when {
+                            isSaving -> "Kaydediliyor..."
+                            saved -> "SQLite'a Kaydedildi ✓"
+                            else -> "Offline Kaydet"
+                        },
+                        color = NavyBg,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 OutlinedButton(
                     onClick = onOpenHistory,
@@ -175,6 +206,7 @@ fun ReportSummaryScreen(
 @Composable
 fun HistoryScreen(
     inspections: List<InspectionWithResults>,
+    errorMessage: String? = null,
     onDelete: (Long) -> Unit,
     onBack: () -> Unit
 ) {
@@ -198,6 +230,12 @@ fun HistoryScreen(
                 }
             }
 
+            errorMessage?.let { err ->
+                Surface(color = AccentRed.copy(alpha = 0.15f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(err, color = AccentRed, fontSize = 12.sp, modifier = Modifier.padding(10.dp))
+                }
+            }
+
             if (inspections.isEmpty()) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text("Henüz kaydedilmiş bir ekspertiz raporu yok.", color = TextMuted, fontSize = 14.sp)
@@ -218,13 +256,18 @@ fun HistoryScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text("${ins.deviceModel} — ${ins.healthScore}/100", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                        Text("${formatter.format(Date(ins.createdAtEpochMs))} • ${item.results.size} test • Pil ${ins.batteryTempEndC}°C", color = TextMuted, fontSize = 11.sp)
+                                        Text(
+                                            "${formatter.format(Date(ins.createdAtEpochMs))} • ${item.results.size} test • Pil ${ins.batteryTempStartC}→${ins.batteryTempEndC}°C",
+                                            color = TextMuted,
+                                            fontSize = 11.sp
+                                        )
+                                        Text("IMEI: ${ins.imeiStatus}", color = AccentBlue, fontSize = 10.5.sp)
                                     }
                                     IconButton(onClick = { onDelete(ins.id) }) {
                                         Icon(Icons.Default.Delete, contentDescription = "Sil", tint = AccentRed)
                                     }
                                 }
-                                item.results.take(4).forEach { r ->
+                                item.results.take(6).forEach { r ->
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("• ${r.testName}", color = TextMuted, fontSize = 11.sp)
                                         Text(r.status.label, color = statusColor(r.status), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
