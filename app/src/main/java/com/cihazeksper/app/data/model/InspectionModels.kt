@@ -1,7 +1,7 @@
 package com.cihazeksper.app.data.model
 
 /**
- * Hafta 3 — Offline SQLite veri modelleri (inspections, test_results, device_snapshots).
+ * Hafta 3-4 — Offline SQLite veri modelleri (inspections, test_results, device_snapshots).
  */
 enum class TestCategory(val displayName: String) {
     SCREEN("Ekran & Dokunmatik"),
@@ -9,7 +9,8 @@ enum class TestCategory(val displayName: String) {
     AUDIO("Hoparlör, Mikrofon & Titreşim"),
     SENSOR("Donanım Sensörleri"),
     STRESS("CPU / GPU / RAM Stres"),
-    IMEI("IMEI Doğrulama")
+    IMEI("IMEI Doğrulama"),
+    CAMERA("Kamera, Flaş & Bağlantı")
 }
 
 enum class TestStatus(val label: String) {
@@ -54,5 +55,7 @@ data class DeviceSnapshot(
     val sensorCount: Int,
     val batteryTempC: Float,
     val batteryLevelPct: Int = 0,
-    val isOfflineReady: Boolean = true
+    val isOfflineReady: Boolean = true,
+    val hasInternet: Boolean = false,
+    val networkLabel: String = "Çevrimdışı (Offline)"
 )
