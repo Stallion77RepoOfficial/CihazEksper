@@ -1,10 +1,5 @@
 package com.cihazeksper.app.hardware
 
-/**
- * Hafta 4 — Android 10+ Play politikasina uygun tamamen yerel (offline) IMEI Luhn dogrulayicisi.
- * Uygulama READ_PHONE_STATE kullanmaz; kullanicinin *#06# ile gorup girdigi 15 haneli IMEI'yi
- * matematiksel Luhn kontrol basamagi ve TAC/Seri yapisina gore dogrular.
- */
 data class ImeiValidationResult(
     val isValid: Boolean,
     val normalizedImei: String,
@@ -27,7 +22,7 @@ object ImeiValidator {
                 serialNumber = "",
                 checkDigit = null,
                 expectedCheckDigit = null,
-                message = "IMEI alanı boş olamaz. Telefon tuş takımından *#06# yazıp 15 haneli numarayı girin."
+                message = "15 haneli IMEI numarasını girin."
             )
         }
         if (!cleaned.all { it.isDigit() }) {
@@ -38,7 +33,7 @@ object ImeiValidator {
                 serialNumber = "",
                 checkDigit = null,
                 expectedCheckDigit = null,
-                message = "Geçersiz karakter: IMEI yalnızca 0-9 rakamlarından oluşmalıdır."
+                message = "IMEI yalnızca rakamlardan oluşmalıdır."
             )
         }
         if (cleaned.length != 15) {
@@ -49,7 +44,7 @@ object ImeiValidator {
                 serialNumber = "",
                 checkDigit = null,
                 expectedCheckDigit = null,
-                message = "IMEI tam 15 hane olmalıdır (girilen: ${cleaned.length} hane)."
+                message = "IMEI 15 hane olmalıdır (girilen: ${cleaned.length})."
             )
         }
         if (cleaned.toSet().size == 1) {
@@ -60,7 +55,7 @@ object ImeiValidator {
                 serialNumber = cleaned.substring(8, 14),
                 checkDigit = cleaned[14].digitToInt(),
                 expectedCheckDigit = null,
-                message = "Tüm haneleri aynı olan IMEI (${cleaned}) geçersiz / sahtedir."
+                message = "Tüm haneleri aynı olan IMEI geçersizdir."
             )
         }
 
@@ -77,7 +72,7 @@ object ImeiValidator {
                 serialNumber = serial,
                 checkDigit = actual,
                 expectedCheckDigit = expected,
-                message = "Luhn doğrulaması GEÇTİ (TAC: $tac · Seri: $serial · Kontrol: $actual). Klon/kayıt teyidi için BTK sorgusu yapabilirsiniz."
+                message = "Geçerli IMEI. TAC: $tac, Seri: $serial, Kontrol: $actual"
             )
         } else {
             ImeiValidationResult(
@@ -87,7 +82,7 @@ object ImeiValidator {
                 serialNumber = serial,
                 checkDigit = actual,
                 expectedCheckDigit = expected,
-                message = "Luhn doğrulaması BAŞARISIZ! Son hane $actual yerine $expected olmalıydı — hatalı giriş veya geçersiz IMEI."
+                message = "Luhn kontrolü uyuşmadı. Son hane $actual yerine $expected olmalıdır."
             )
         }
     }
