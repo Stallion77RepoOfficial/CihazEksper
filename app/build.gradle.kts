@@ -20,11 +20,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.berkegulacar.cihazeksper"
+        applicationId = "com.cihazeksper"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.3.0-beta"
+        versionCode = 4
+        versionName = "0.4.0-beta"
     }
 
     signingConfigs {
