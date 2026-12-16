@@ -43,6 +43,7 @@ data class InspectionUiState(
     val sessionStartTempC: Float,
     val sessionResults: List<TestResult> = emptyList(),
     val imeiStatus: String = "Kontrol edilmedi",
+    val sessionNotes: String = "",
     val history: List<InspectionWithResults> = emptyList(),
     val reportSaved: Boolean = false,
     val isDbBusy: Boolean = false,
@@ -167,6 +168,28 @@ class InspectionViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(imeiStatus = status, reportSaved = false) }
     }
 
+    fun updateSessionNotes(notes: String) {
+        _uiState.update { it.copy(sessionNotes = notes.take(240), reportSaved = false) }
+    }
+
+    fun resetSession() {
+        val snap = DeviceInfoProvider.readSnapshot(getApplication())
+        _uiState.update {
+            it.copy(
+                snapshot = snap,
+                sessionStartTempC = snap.batteryTempC,
+                sessionResults = emptyList(),
+                imeiStatus = "Kontrol edilmedi",
+                sessionNotes = "",
+                reportSaved = false,
+                volumeUpVerified = false,
+                volumeDownVerified = false,
+                userMessage = null,
+                errorMessage = null
+            )
+        }
+    }
+
     fun saveCurrentReportOffline() {
         val current = _uiState.value
         if (current.sessionResults.isEmpty()) {
@@ -186,7 +209,8 @@ class InspectionViewModel(application: Application) : AndroidViewModel(applicati
                 healthScore = score,
                 batteryTempStartC = current.sessionStartTempC,
                 batteryTempEndC = latestSnap.batteryTempC,
-                imeiStatus = current.imeiStatus
+                imeiStatus = current.imeiStatus,
+                notes = current.sessionNotes.trim()
             )
             val saveRes = withContext(Dispatchers.IO) {
                 runCatching {

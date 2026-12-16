@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,6 +39,7 @@ fun DashboardScreen(
     errorMessage: String? = null,
     onDismissError: () -> Unit = {},
     onStartQuickFlow: () -> Unit,
+    onResetSession: () -> Unit = {},
     onOpenHardwareInventory: () -> Unit,
     onOpenScreenTest: () -> Unit,
     onOpenBatteryTest: () -> Unit,
@@ -50,6 +52,13 @@ fun DashboardScreen(
     onOpenReport: () -> Unit,
     onOpenHistory: () -> Unit
 ) {
+    val context = LocalContext.current
+    val appVersion = remember(context) {
+        runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            "v${info.versionName ?: "0.3.3"}"
+        }.getOrDefault("v0.3.3")
+    }
     val supportedHwCount = remember(snapshot.capabilities) {
         snapshot.capabilities.count { it.supported }
     }
@@ -89,7 +98,7 @@ fun DashboardScreen(
                     letterSpacing = (-0.3).sp
                 )
                 Text(
-                    text = "v0.3.2",
+                    text = appVersion,
                     color = TextMuted,
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace
@@ -177,13 +186,25 @@ fun DashboardScreen(
             }
 
             // Ana aksiyon
-            Button(
-                onClick = onStartQuickFlow,
-                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
-            ) {
-                Text("Tüm Testleri Başlat", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onStartQuickFlow,
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Text("Tüm Testleri Başlat", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                }
+                if (completedTestCount > 0) {
+                    OutlinedButton(
+                        onClick = onResetSession,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, CardBorder),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Text("Sıfırla", color = TextPrimary, fontSize = 13.sp)
+                    }
+                }
             }
 
             SectionLabel("Donanım Testleri")
