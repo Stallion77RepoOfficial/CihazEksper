@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +16,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,6 +44,7 @@ private data class LiveBatteryState(
     val tempC: Float = 0f,
     val voltageMv: Int = 0,
     val currentMa: Int = 0,
+    val chargeCounterMah: Int = 0,
     val technology: String = "-"
 ) {
     val isPlugged: Boolean get() = isWiredPlugged || isWirelessPlugged
@@ -69,11 +75,13 @@ fun BatteryChargingTestScreen(
     val mode = remember(modeName) { ChargeTestMode.valueOf(modeName) }
 
     var state by remember { mutableStateOf(LiveBatteryState()) }
-    var step by remember { mutableStateOf(SocketStep.INIT) }
-    var startedPlugged by remember { mutableStateOf(false) }
-    var detectedChargeType by remember { mutableStateOf("Kablo") }
-    var wiredRecorded by remember { mutableStateOf(false) }
+    var stepName by rememberSaveable { mutableStateOf(SocketStep.INIT.name) }
+    val step = remember(stepName) { SocketStep.valueOf(stepName) }
+    var startedPlugged by rememberSaveable { mutableStateOf(false) }
+    var detectedChargeType by rememberSaveable { mutableStateOf("Kablo") }
+    var wiredRecorded by rememberSaveable { mutableStateOf(false) }
     var wirelessPassed by rememberSaveable { mutableStateOf(false) }
+    var tempHistory by remember { mutableStateOf<List<Float>>(emptyList()) }
 
     DisposableEffect(context) {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
@@ -105,16 +113,16 @@ fun BatteryChargingTestScreen(
                 val isPluggedNow = isWired || isWireless
                 if (isPluggedNow) detectedChargeType = pluggedText
 
-                when (step) {
+                when (SocketStep.valueOf(stepName)) {
                     SocketStep.INIT -> {
                         startedPlugged = isWired
-                        step = if (isWired) SocketStep.WAIT_UNPLUG else SocketStep.WAIT_PLUG_IN
+                        stepName = if (isWired) SocketStep.WAIT_UNPLUG.name else SocketStep.WAIT_PLUG_IN.name
                     }
-                    SocketStep.WAIT_PLUG_IN -> if (isWired) step = SocketStep.WAIT_UNPLUG
+                    SocketStep.WAIT_PLUG_IN -> if (isWired) stepName = SocketStep.WAIT_UNPLUG.name
                     SocketStep.WAIT_UNPLUG -> if (!isWired) {
-                        step = if (startedPlugged) SocketStep.WAIT_REPLUG else SocketStep.COMPLETED
+                        stepName = if (startedPlugged) SocketStep.WAIT_REPLUG.name else SocketStep.COMPLETED.name
                     }
-                    SocketStep.WAIT_REPLUG -> if (isWired) step = SocketStep.COMPLETED
+                    SocketStep.WAIT_REPLUG -> if (isWired) stepName = SocketStep.COMPLETED.name
                     SocketStep.COMPLETED -> Unit
                 }
 
@@ -125,7 +133,12 @@ fun BatteryChargingTestScreen(
                             category = TestCategory.BATTERY,
                             testName = "Kablosuz Şarj",
                             status = TestStatus.PASS,
-                            measuredValue = String.format(Locale.US, "Kablosuz şarj algılandı (%d mV, %.1f C)", intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0), intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f)
+                            measuredValue = String.format(
+                                Locale.US,
+                                "Kablosuz şarj algılandı (%d mV, %.1f C)",
+                                intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0),
+                                intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f
+                            )
                         )
                     )
                 }
@@ -146,6 +159,12 @@ fun BatteryChargingTestScreen(
                 val tech = intent.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "-"
                 val rawMicroAmps = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
                 val currentMa = if (rawMicroAmps != Int.MIN_VALUE) rawMicroAmps / 1000 else 0
+                val rawChargeUah = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+                val chargeMah = if (rawChargeUah > 0 && rawChargeUah != Int.MIN_VALUE) rawChargeUah / 1000 else 0
+
+                if (tempC > 0f) {
+                    tempHistory = (tempHistory + tempC).takeLast(24)
+                }
 
                 state = LiveBatteryState(
                     levelPct = pct,
@@ -158,6 +177,7 @@ fun BatteryChargingTestScreen(
                     tempC = tempC,
                     voltageMv = voltageMv,
                     currentMa = currentMa,
+                    chargeCounterMah = chargeMah,
                     technology = tech
                 )
             }
@@ -171,7 +191,7 @@ fun BatteryChargingTestScreen(
 
     val tempWarning = state.tempC >= 42.0f
 
-    LaunchedEffect(step) {
+    LaunchedEffect(stepName) {
         if (step == SocketStep.COMPLETED && !wiredRecorded) {
             wiredRecorded = true
             val autoStatus = when {
@@ -284,7 +304,41 @@ fun BatteryChargingTestScreen(
                 KeyValueRow("Voltaj", "${state.voltageMv} mV", mono = true)
                 KeyValueRow("Anlık Akım", "${state.currentMa} mA", AccentBlue, mono = true)
                 KeyValueRow("Tahmini Güç", String.format(Locale.US, "%.2f W", state.powerWatts), mono = true)
+                if (state.chargeCounterMah > 0) {
+                    KeyValueRow("Mevcut Yük", "${state.chargeCounterMah} mAh", mono = true)
+                }
                 KeyValueRow("Teknoloji", state.technology, TextMuted)
+            }
+
+            if (tempHistory.size >= 2) {
+                FlatCard {
+                    SectionLabel("Canlı Sıcaklık Eğrisi")
+                    val minT = (tempHistory.minOrNull() ?: 20f) - 1.5f
+                    val maxT = (tempHistory.maxOrNull() ?: 40f) + 1.5f
+                    val span = (maxT - minT).coerceAtLeast(3f)
+                    Canvas(modifier = Modifier.fillMaxWidth().height(54.dp)) {
+                        val stepX = size.width / (tempHistory.size - 1).coerceAtLeast(1)
+                        val path = Path()
+                        tempHistory.forEachIndexed { idx, t ->
+                            val x = idx * stepX
+                            val norm = ((t - minT) / span).coerceIn(0f, 1f)
+                            val y = size.height - norm * size.height
+                            if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        drawPath(
+                            path = path,
+                            color = if (tempWarning) AccentRed else AccentBlue,
+                            style = Stroke(width = 3f, cap = StrokeCap.Round)
+                        )
+                        val lastT = tempHistory.last()
+                        val lastY = size.height - (((lastT - minT) / span).coerceIn(0f, 1f) * size.height)
+                        drawCircle(
+                            color = if (tempWarning) AccentRed else AccentGreen,
+                            radius = 5f,
+                            center = Offset(size.width, lastY)
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.weight(1f))

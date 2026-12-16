@@ -1,5 +1,10 @@
 package com.cihazeksper.app.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.hardware.display.DisplayManager
+import android.view.Display
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -20,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
@@ -32,6 +38,7 @@ import com.cihazeksper.app.ui.components.*
 import com.cihazeksper.app.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 private enum class ScreenSubTest(val title: String) {
     TOUCH_GRID("Dokunmatik"),
@@ -45,24 +52,69 @@ private enum class GridDensity(val label: String, val cols: Int, val rows: Int) 
     LARGE("8x12", 8, 12)
 }
 
+private tailrec fun Context.findScreenActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findScreenActivity()
+    else -> null
+}
+
+private fun readScreenMetrics(context: Context): String {
+    return runCatching {
+        val dm = context.resources.displayMetrics
+        val displayMgr = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        val display = displayMgr.getDisplay(Display.DEFAULT_DISPLAY)
+        val hz = display?.refreshRate?.roundToInt()?.coerceAtLeast(30) ?: 60
+        val hdr = if (display?.isHdr == true) ", HDR" else ""
+        "${dm.widthPixels}x${dm.heightPixels} px, ${dm.densityDpi} dpi, $hz Hz$hdr"
+    }.getOrDefault("-")
+}
+
 @Composable
 fun ScreenTestScreen(
     onBack: () -> Unit,
     onResultRecorded: (TestResult) -> Unit,
     onNextInFlow: (() -> Unit)? = null
 ) {
-    var activeTab by remember { mutableStateOf(ScreenSubTest.TOUCH_GRID) }
+    val context = LocalContext.current
+    val displaySpecs = remember(context) { readScreenMetrics(context) }
+
+    var activeTabName by rememberSaveable { mutableStateOf(ScreenSubTest.TOUCH_GRID.name) }
+    val activeTab = remember(activeTabName) { ScreenSubTest.valueOf(activeTabName) }
+
     var gridDensityName by rememberSaveable { mutableStateOf(GridDensity.MEDIUM.name) }
     val gridDensity = remember(gridDensityName) { GridDensity.valueOf(gridDensityName) }
     var requiredFingers by rememberSaveable { mutableIntStateOf(2) }
+    var brightnessLevel by rememberSaveable { mutableFloatStateOf(-1f) } // -1f = sistem otomatik
 
-    var fullScreenPixelIndex by remember { mutableStateOf<Int?>(null) }
-    var pixelSweepDone by remember { mutableStateOf(false) }
+    var fullScreenPixelIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    var pixelSweepDone by rememberSaveable { mutableStateOf(false) }
 
-    var touchGridStatus by remember { mutableStateOf(TestStatus.PENDING) }
-    var multiTouchStatus by remember { mutableStateOf(TestStatus.PENDING) }
-    var deadPixelStatus by remember { mutableStateOf(TestStatus.PENDING) }
-    var maxFingersSeen by remember { mutableIntStateOf(0) }
+    var touchGridStatusName by rememberSaveable { mutableStateOf(TestStatus.PENDING.name) }
+    var multiTouchStatusName by rememberSaveable { mutableStateOf(TestStatus.PENDING.name) }
+    var deadPixelStatusName by rememberSaveable { mutableStateOf(TestStatus.PENDING.name) }
+    var maxFingersSeen by rememberSaveable { mutableIntStateOf(0) }
+
+    val touchGridStatus = TestStatus.valueOf(touchGridStatusName)
+    val multiTouchStatus = TestStatus.valueOf(multiTouchStatusName)
+    val deadPixelStatus = TestStatus.valueOf(deadPixelStatusName)
+
+    // Pencere parlakligini guvenle uygula ve ekrandan cikarken sisteme iade et
+    DisposableEffect(context, brightnessLevel) {
+        val window = context.findScreenActivity()?.window
+        if (window != null) {
+            val lp = window.attributes
+            lp.screenBrightness = brightnessLevel
+            window.attributes = lp
+        }
+        onDispose {
+            val w = context.findScreenActivity()?.window
+            if (w != null && brightnessLevel >= 0f) {
+                val lp = w.attributes
+                lp.screenBrightness = -1f
+                w.attributes = lp
+            }
+        }
+    }
 
     val pixelColors = remember {
         listOf(
@@ -103,21 +155,21 @@ fun ScreenTestScreen(
         return
     }
 
-    LaunchedEffect(touchGridStatus) {
+    LaunchedEffect(touchGridStatusName) {
         if (touchGridStatus == TestStatus.PASS && activeTab == ScreenSubTest.TOUCH_GRID) {
             delay(700L)
-            activeTab = ScreenSubTest.MULTI_TOUCH
+            activeTabName = ScreenSubTest.MULTI_TOUCH.name
         }
     }
 
-    LaunchedEffect(multiTouchStatus) {
+    LaunchedEffect(multiTouchStatusName) {
         if (multiTouchStatus == TestStatus.PASS && activeTab == ScreenSubTest.MULTI_TOUCH) {
             delay(700L)
-            activeTab = ScreenSubTest.DEAD_PIXEL
+            activeTabName = ScreenSubTest.DEAD_PIXEL.name
         }
     }
 
-    LaunchedEffect(deadPixelStatus) {
+    LaunchedEffect(deadPixelStatusName) {
         if (deadPixelStatus != TestStatus.PENDING && onNextInFlow != null) {
             delay(700L)
             onNextInFlow()
@@ -134,7 +186,7 @@ fun ScreenTestScreen(
         ) {
             DiagnosticTopBar(
                 title = "Ekran",
-                subtitle = "Dokunmatik ızgara, çoklu dokunma ve ölü piksel",
+                subtitle = displaySpecs,
                 onBack = onBack
             )
 
@@ -147,7 +199,7 @@ fun ScreenTestScreen(
                         ScreenSubTest.DEAD_PIXEL -> deadPixelStatus
                     }
                     Surface(
-                        onClick = { activeTab = tab },
+                        onClick = { activeTabName = tab.name },
                         color = if (selected) AccentBlue else CardBg,
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, if (selected) AccentBlue else CardBorder),
@@ -172,11 +224,11 @@ fun ScreenTestScreen(
                             passed = touchGridStatus == TestStatus.PASS,
                             onChangeDensity = {
                                 gridDensityName = it.name
-                                touchGridStatus = TestStatus.PENDING
+                                touchGridStatusName = TestStatus.PENDING.name
                             },
                             onAutoPassed = { pct ->
                                 if (touchGridStatus == TestStatus.PENDING) {
-                                    touchGridStatus = TestStatus.PASS
+                                    touchGridStatusName = TestStatus.PASS.name
                                     onResultRecorded(
                                         TestResult(
                                             category = TestCategory.SCREEN,
@@ -188,7 +240,7 @@ fun ScreenTestScreen(
                                 }
                             },
                             onSkipFailed = { pct ->
-                                touchGridStatus = TestStatus.FAIL
+                                touchGridStatusName = TestStatus.FAIL.name
                                 onResultRecorded(
                                     TestResult(
                                         category = TestCategory.SCREEN,
@@ -197,7 +249,7 @@ fun ScreenTestScreen(
                                         measuredValue = "${gridDensity.label}, eksik tarama (%$pct)"
                                     )
                                 )
-                                activeTab = ScreenSubTest.MULTI_TOUCH
+                                activeTabName = ScreenSubTest.MULTI_TOUCH.name
                             }
                         )
                     }
@@ -210,12 +262,12 @@ fun ScreenTestScreen(
                             onChangeTarget = {
                                 requiredFingers = it
                                 maxFingersSeen = 0
-                                multiTouchStatus = TestStatus.PENDING
+                                multiTouchStatusName = TestStatus.PENDING.name
                             },
                             onFingersDetected = { count ->
                                 if (count > maxFingersSeen) maxFingersSeen = count
                                 if (count >= requiredFingers && multiTouchStatus == TestStatus.PENDING) {
-                                    multiTouchStatus = TestStatus.PASS
+                                    multiTouchStatusName = TestStatus.PASS.name
                                     onResultRecorded(
                                         TestResult(
                                             category = TestCategory.SCREEN,
@@ -227,7 +279,7 @@ fun ScreenTestScreen(
                                 }
                             },
                             onSkipFailed = {
-                                multiTouchStatus = TestStatus.FAIL
+                                multiTouchStatusName = TestStatus.FAIL.name
                                 onResultRecorded(
                                     TestResult(
                                         category = TestCategory.SCREEN,
@@ -236,7 +288,7 @@ fun ScreenTestScreen(
                                         measuredValue = "Hedef $requiredFingers, algılanan $maxFingersSeen"
                                     )
                                 )
-                                activeTab = ScreenSubTest.DEAD_PIXEL
+                                activeTabName = ScreenSubTest.DEAD_PIXEL.name
                             }
                         )
                     }
@@ -245,15 +297,17 @@ fun ScreenTestScreen(
                         DeadPixelPanel(
                             sweepDone = pixelSweepDone,
                             status = deadPixelStatus,
+                            brightnessLevel = brightnessLevel,
+                            onSelectBrightness = { brightnessLevel = it },
                             onStartFullScreen = { fullScreenPixelIndex = 0 },
                             onMark = { st ->
-                                deadPixelStatus = st
+                                deadPixelStatusName = st.name
                                 onResultRecorded(
                                     TestResult(
                                         category = TestCategory.SCREEN,
                                         testName = "Ölü Piksel",
                                         status = st,
-                                        measuredValue = if (st == TestStatus.PASS) "6 renk temiz" else "Ölü piksel veya yanık var"
+                                        measuredValue = if (st == TestStatus.PASS) "6 renk temiz ($displaySpecs)" else "Ölü piksel veya yanık var"
                                     )
                                 )
                             }
@@ -458,6 +512,8 @@ private fun MultiTouchAutoPanel(
 private fun DeadPixelPanel(
     sweepDone: Boolean,
     status: TestStatus,
+    brightnessLevel: Float,
+    onSelectBrightness: (Float) -> Unit,
     onStartFullScreen: () -> Unit,
     onMark: (TestStatus) -> Unit
 ) {
@@ -467,13 +523,20 @@ private fun DeadPixelPanel(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Tam Ekran Renk Taraması", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text("Tam Ekran Renk ve Parlaklık", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             StatusTag(status.label, statusColorClean(status))
         }
         Text(
             "6 tam ekran renkte ölü piksel, gölge veya ekran yanığı olup olmadığını kontrol edin.",
             color = TextMuted,
             fontSize = 12.5.sp
+        )
+
+        OptionRow(
+            label = "Test Parlaklığı",
+            options = listOf(-1f to "Sistem", 0.25f to "%25", 0.60f to "%60", 1.0f to "%100"),
+            selected = brightnessLevel,
+            onSelect = onSelectBrightness
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {

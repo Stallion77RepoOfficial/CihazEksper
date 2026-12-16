@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cihazeksper.app.data.model.TestStatus
@@ -97,15 +99,24 @@ fun KeyValueRow(label: String, value: String, valueColor: Color = TextPrimary, m
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.Top
     ) {
-        Text(label, color = TextMuted, fontSize = 13.sp)
+        Text(
+            text = label,
+            color = TextMuted,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(end = 12.dp)
+        )
         Text(
             text = value,
             color = valueColor,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
-            fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default
+            fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
+            textAlign = TextAlign.End,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
     }
 }
