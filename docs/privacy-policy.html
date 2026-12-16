@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CihazEksper – Gizlilik Politikası</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 780px; margin: 40px auto; padding: 0 20px; color: #111827; line-height: 1.6; background: #f9fafb; }
+    main { background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 32px; }
+    h1 { font-size: 1.65rem; margin-top: 0; }
+    h2 { font-size: 1.15rem; margin-top: 24px; border-bottom: 1px solid #e5e7eb; padding-bottom: 6px; }
+    .meta { color: #4b5563; font-size: 0.92rem; margin-bottom: 20px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.92rem; }
+    th, td { border: 1px solid #d1d5db; padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #f3f4f6; }
+    code { background: #f3f4f6; padding: 2px 5px; border-radius: 4px; font-size: 0.88em; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>CihazEksper – Gizlilik Politikası</h1>
+  <div class="meta">
+    <strong>Son Güncelleme:</strong> 16 Aralık 2026 &nbsp;|&nbsp;
+    <strong>Paket Adı:</strong> <code>com.cihazeksper</code> &nbsp;|&nbsp;
+    <strong>Geliştirici:</strong> Berke Gülaçar (Stallion77.dev)
+  </div>
+
+  <h2>1. Genel İlkeler</h2>
+  <p>CihazEksper, Android telefonların donanım, ekran, sensör, batarya, depolama ve bağlantı bileşenlerini <strong>%100 çevrimdışı (offline)</strong> test eden bir teşhis uygulamasıdır. Uygulama <code>INTERNET</code> izni istemez, reklam veya analitik SDK içermez ve hiçbir veriyi harici sunuculara göndermez.</p>
+
+  <h2>2. Cihaz İçi Veri İşleme ve Saklama</h2>
+  <p>Cihaz modeli, Android sürümü, RAM/CPU/depolama bilgileri, canlı sensör değerleri, batarya ölçümleri, test sonuçları ve isteğe bağlı ekspertiz notları yalnızca cihaz üzerinde işlenir ve uygulamanın özel SQLite veritabanında (<code>cihaz_eksper.db</code>) saklanır. Kullanıcı geçmiş raporları dilediği zaman uygulama içinden kalıcı olarak silebilir.</p>
+
+  <h2>3. Kullanılan İzinler</h2>
+  <table>
+    <thead>
+      <tr><th>İzin</th><th>Kullanım Amacı</th><th>Sunucu Aktarımı</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>RECORD_AUDIO</code></td><td>Mikrofon RMS testi ve hoparlör akustik loopback ölçümü (ses dosyası kaydedilmez).</td><td>Yok</td></tr>
+      <tr><td><code>ACCESS_FINE_LOCATION</code> / <code>COARSE</code></td><td>Yalnızca kullanıcı GPS testini başlattığında uydu kilidini doğrulamak için kullanılır.</td><td>Yok</td></tr>
+      <tr><td><code>USE_BIOMETRIC</code></td><td>Parmak izi ve yüz tanıma sensörlerinin çalıştığını Android <code>BiometricPrompt</code> ile doğrulamak için kullanılır.</td><td>Yok</td></tr>
+      <tr><td><code>NFC</code>, <code>ACCESS_WIFI_STATE</code>, <code>ACCESS_NETWORK_STATE</code>, <code>VIBRATE</code></td><td>NFC/Wi-Fi/ağ durumunu okumak, çevrimdışı BTK uyarısı göstermek ve titreşim motorunu test etmek için kullanılır.</td><td>Yok</td></tr>
+    </tbody>
+  </table>
+
+  <h2>4. İletişim</h2>
+  <p>Proje deposu ve destek: <a href="https://github.com/Stallion77RepoOfficial/CihazEksper">github.com/Stallion77RepoOfficial/CihazEksper</a></p>
+</main>
+</body>
+</html>
