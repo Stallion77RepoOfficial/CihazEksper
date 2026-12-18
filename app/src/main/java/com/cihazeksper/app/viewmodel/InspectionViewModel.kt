@@ -145,35 +145,33 @@ class InspectionViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun runFullRootAudit() {
+    fun runSingleRootSection(section: RootSection) {
         if (_uiState.value.isRootBusy) return
         viewModelScope.launch {
             _uiState.update { it.copy(isRootBusy = true) }
-            val bundle = withContext(Dispatchers.IO) {
-                RootDiagnosticsEngine.runFullAudit(_uiState.value.rootAudit.status)
+            val (updatedBundle, newResult) = withContext(Dispatchers.IO) {
+                RootDiagnosticsEngine.runSingleSection(section, _uiState.value.rootAudit)
             }
-            val rootResults = if (bundle.status.isRootGranted) {
-                RootDiagnosticsEngine.toTestResults(bundle)
-            } else emptyList()
-
             _uiState.update { state ->
                 val merged = state.sessionResults.toMutableList()
-                rootResults.forEach { res ->
-                    val idx = merged.indexOfFirst { it.testName == res.testName }
-                    if (idx >= 0) merged[idx] = res else merged.add(res)
+                if (newResult != null) {
+                    val idx = merged.indexOfFirst { it.testName == newResult.testName }
+                    if (idx >= 0) merged[idx] = newResult else merged.add(newResult)
                 }
-                val newImei = bundle.modemImei?.let { m ->
-                    if (m.imei1 != null && m.imei1Valid) {
-                        val suffix = if (m.imei2 != null) " + IMEI 2" else ""
-                        "Root Oto: Geçerli (TAC ${m.imei1.take(8)})$suffix"
-                    } else state.imeiStatus
-                } ?: state.imeiStatus
+                val newImei = if (section == RootSection.MODEM_IMEI) {
+                    updatedBundle.modemImei?.let { m ->
+                        if (m.imei1 != null && m.imei1Valid) {
+                            val suffix = if (m.imei2 != null) ", IMEI 2 mevcut" else ""
+                            "Geçerli, TAC ${m.imei1.take(8)}$suffix"
+                        } else state.imeiStatus
+                    } ?: state.imeiStatus
+                } else state.imeiStatus
 
                 state.copy(
-                    rootAudit = bundle,
+                    rootAudit = updatedBundle,
                     sessionResults = merged,
                     imeiStatus = newImei,
-                    reportSaved = if (rootResults.isNotEmpty()) false else state.reportSaved,
+                    reportSaved = if (newResult != null) false else state.reportSaved,
                     isRootBusy = false
                 )
             }
@@ -304,6 +302,7 @@ class InspectionViewModel(application: Application) : AndroidViewModel(applicati
                 snapshot = snap,
                 sessionStartTempC = snap.batteryTempC,
                 sessionResults = emptyList(),
+                rootAudit = it.rootAudit.clearResults(),
                 imeiStatus = "Yalnızca Root modunda",
                 sessionNotes = "",
                 reportSaved = false,

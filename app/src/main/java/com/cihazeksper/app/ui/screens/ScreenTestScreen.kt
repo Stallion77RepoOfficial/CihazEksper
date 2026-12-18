@@ -158,27 +158,6 @@ fun ScreenTestScreen(
         return
     }
 
-    LaunchedEffect(touchGridStatusName) {
-        if (touchGridStatus == TestStatus.PASS && activeTab == ScreenSubTest.TOUCH_GRID) {
-            delay(700L)
-            activeTabName = ScreenSubTest.MULTI_TOUCH.name
-        }
-    }
-
-    LaunchedEffect(multiTouchStatusName) {
-        if (multiTouchStatus == TestStatus.PASS && activeTab == ScreenSubTest.MULTI_TOUCH) {
-            delay(700L)
-            activeTabName = ScreenSubTest.DEAD_PIXEL.name
-        }
-    }
-
-    LaunchedEffect(deadPixelStatusName) {
-        if (deadPixelStatus != TestStatus.PENDING && onNextInFlow != null) {
-            delay(700L)
-            onNextInFlow()
-        }
-    }
-
     Scaffold(containerColor = NavyBg) { padding ->
         Column(
             modifier = Modifier
@@ -249,10 +228,9 @@ fun ScreenTestScreen(
                                         category = TestCategory.SCREEN,
                                         testName = "Dokunmatik Izgara",
                                         status = TestStatus.FAIL,
-                                        measuredValue = "${gridDensity.label}, eksik tarama (%$pct)"
+                                        measuredValue = "${gridDensity.label}, %$pct tarandı"
                                     )
                                 )
-                                activeTabName = ScreenSubTest.MULTI_TOUCH.name
                             }
                         )
                     }
@@ -291,7 +269,6 @@ fun ScreenTestScreen(
                                         measuredValue = "Hedef $requiredFingers, algılanan $maxFingersSeen"
                                     )
                                 )
-                                activeTabName = ScreenSubTest.DEAD_PIXEL.name
                             }
                         )
                     }
@@ -310,12 +287,23 @@ fun ScreenTestScreen(
                                         category = TestCategory.SCREEN,
                                         testName = "Ölü Piksel",
                                         status = st,
-                                        measuredValue = if (st == TestStatus.PASS) "6 renk temiz ($displaySpecs)" else "Ölü piksel veya yanık var"
+                                        measuredValue = if (st == TestStatus.PASS) "6 renk temiz" else "Ölü piksel veya yanık var"
                                     )
                                 )
                             }
                         )
                     }
+                }
+            }
+
+            if (onNextInFlow != null) {
+                OutlinedButton(
+                    onClick = onNextInFlow,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CardBorder),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Text("Sonraki Test: Batarya ve Şarj", color = TextPrimary, fontSize = 13.sp)
                 }
             }
         }
@@ -344,9 +332,8 @@ private fun TouchGridAutoPanel(
         if (idx !in touchedCells) {
             val updated = touchedCells + idx
             touchedCells = updated
-            val pct = (updated.size * 100) / total
-            if (pct >= 96) {
-                onAutoPassed(pct)
+            if (updated.size == total) {
+                onAutoPassed(100)
             }
         }
     }
@@ -425,7 +412,7 @@ private fun TouchGridAutoPanel(
                 border = BorderStroke(1.dp, CardBorder),
                 modifier = Modifier.fillMaxWidth().height(40.dp)
             ) {
-                Text("Ölü Bölge Var (Kaldı)", color = AccentAmber, fontSize = 12.5.sp)
+                Text("Ölü Bölge İşaretle", color = AccentAmber, fontSize = 12.5.sp)
             }
         }
     }
@@ -505,7 +492,7 @@ private fun MultiTouchAutoPanel(
                 border = BorderStroke(1.dp, CardBorder),
                 modifier = Modifier.fillMaxWidth().height(40.dp)
             ) {
-                Text("Algılanmadı (Kaldı)", color = AccentAmber, fontSize = 12.5.sp)
+                Text("Algılanmadı İşaretle", color = AccentAmber, fontSize = 12.5.sp)
             }
         }
     }

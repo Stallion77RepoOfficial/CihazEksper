@@ -8,17 +8,19 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-enum class RootSection(val title: String, val shortTitle: String) {
-    BATTERY("Pil Döngüsü, SOH ve Ömür", "Pil & Ömür"),
-    SECURITY("Knox, Bootloader ve Orijinallik", "Knox & Boot"),
-    STORAGE("UFS / NAND Aşınma ve Bölüm", "UFS Ömrü"),
-    SOC_THERMAL("SoC Silikon, Termal ve Throttling", "SoC & Termal"),
-    MODEM_IMEI("Otomatik IMEI 1/2 ve 5G/LTE", "IMEI & Modem"),
-    PARTS_LOG("Panel, Kamera ve Hata Logu", "Parça & Log"),
-    POWER_DRAIN("Güç, Wakelock ve Boşta Akış", "Güç & Drain"),
-    MEMORY_CRASH("LPDDR, PSI ve Çökme Geçmişi", "RAM & Panic"),
-    RF_CHIPS("Wi-Fi, Bluetooth, NFC ve GNSS", "RF Çipler"),
-    CALIBRATION_MECH("Parmak İzi, Menteşe ve Konnektör", "Mekanik & IC")
+enum class RootSection(val title: String) {
+    BATTERY("Pil Döngüsü ve Ömür"),
+    SECURITY("Knox ve Bootloader"),
+    STORAGE("UFS / NAND Ömrü"),
+    SOC_THERMAL("SoC ve Termal Bölgeler"),
+    MODEM_IMEI("IMEI 1/2 ve Modem"),
+    PARTS_LOG("Panel, Kamera ve Log"),
+    POWER_DRAIN("Güç ve Wakelock"),
+    MEMORY_CRASH("LPDDR ve Panic Log"),
+    RF_CHIPS("RF Çipler"),
+    CALIBRATION_MECH("Konnektör ve Mekanik"),
+    USB_LIQUID("USB-C ve Sıvı Algılama"),
+    SYSTEM_SLOTS("Sistem ve Modüller")
 }
 
 data class RootStatusInfo(
@@ -26,7 +28,7 @@ data class RootStatusInfo(
     val isRootGranted: Boolean = false,
     val suVersion: String = "-",
     val identity: String = "-",
-    val message: String = "Root henüz denetlenmedi"
+    val message: String = "Root denetlenmedi"
 )
 
 data class RootQuickTelemetry(
@@ -35,8 +37,7 @@ data class RootQuickTelemetry(
     val ufsWear: String = "-",
     val securitySummary: String = "-",
     val cpuPeakTempC: String = "-",
-    val gpuLiveMhz: String = "-",
-    val autoImeiCount: Int = 0
+    val gpuLiveMhz: String = "-"
 )
 
 data class RootBatteryReport(
@@ -66,8 +67,6 @@ data class RootBatteryReport(
     val wirelessIc: String,
     val usbTempC: Float?,
     val chargerTempC: Float?,
-    val subBatteryTempC: Float?,
-    val swellingFlag: String,
     val status: TestStatus,
     val summary: String,
     val diagnosisTitle: String,
@@ -187,7 +186,6 @@ data class RootPartsLogReport(
     val panelOctaId: String,
     val panelAging: String,
     val panelVrr: String,
-    val displayMode: String,
     val touchControllers: String,
     val rearCameras: List<String>,
     val frontCamera: String,
@@ -243,7 +241,6 @@ data class RootRfChipsReport(
     val wifiStandards: String,
     val wifiMac: String,
     val btStatus: String,
-    val btBondedCount: String,
     val btAudioSupport: String,
     val nfcChipStatus: String,
     val gnssProviderDetail: String,
@@ -259,12 +256,44 @@ data class RootCalibrationMechReport(
     val fingerprintResets: Int,
     val connectorTotal: Int?,
     val connectorDisconnected: Int?,
-    val connectorState: String,
     val hingeFoldCount: String,
     val hingeFlipState: String,
     val cameraCalSummary: String,
     val sensorDriverCount: Int,
     val sensorDriversPreview: String,
+    val status: TestStatus,
+    val summary: String,
+    val diagnosisTitle: String,
+    val diagnosisDetail: String
+)
+
+data class RootUsbLiquidReport(
+    val waterDetected: Boolean,
+    val waterStatusText: String,
+    val ccicChip: String,
+    val pdRevision: String,
+    val dataRole: String,
+    val powerRole: String,
+    val ccPinStatus: String,
+    val usbType: String,
+    val usbVoltageMv: Int?,
+    val usbMaxCurrentMa: Int?,
+    val ovpShutdownFlag: String,
+    val status: TestStatus,
+    val summary: String,
+    val diagnosisTitle: String,
+    val diagnosisDetail: String
+)
+
+data class RootSystemSlotsReport(
+    val activeSlot: String,
+    val cryptoState: String,
+    val cryptoType: String,
+    val verityMode: String,
+    val installedModules: List<String>,
+    val ampTempOverCount: Int,
+    val ampExcursionOverCount: Int,
+    val ampLiveTemp: String,
     val status: TestStatus,
     val summary: String,
     val diagnosisTitle: String,
@@ -284,13 +313,45 @@ data class FullRootAuditBundle(
     val memoryCrash: RootMemoryCrashReport? = null,
     val rfChips: RootRfChipsReport? = null,
     val calibrationMech: RootCalibrationMechReport? = null,
-    val lastUpdatedMs: Long = 0L
-)
+    val usbLiquid: RootUsbLiquidReport? = null,
+    val systemSlots: RootSystemSlotsReport? = null
+) {
+    val hasAnyResult: Boolean
+        get() = battery != null || security != null || storage != null || socThermal != null ||
+            modemImei != null || partsLog != null || powerDrain != null || memoryCrash != null ||
+            rfChips != null || calibrationMech != null || usbLiquid != null || systemSlots != null
 
-/**
- * 10 Modullu Salt-Okunur libsu (topjohnwu) Profesyonel Servis Donanim Motoru.
- * Sistem dosyalarina asla yazmaz; yalnizca sysfs, procfs, getprop, dumpsys ve service call okur.
- */
+    fun clearResults(): FullRootAuditBundle = copy(
+        battery = null,
+        security = null,
+        storage = null,
+        socThermal = null,
+        modemImei = null,
+        partsLog = null,
+        powerDrain = null,
+        memoryCrash = null,
+        rfChips = null,
+        calibrationMech = null,
+        usbLiquid = null,
+        systemSlots = null
+    )
+
+    fun statusOf(section: RootSection): TestStatus? = when (section) {
+        RootSection.BATTERY -> battery?.status
+        RootSection.SECURITY -> security?.status
+        RootSection.STORAGE -> storage?.status
+        RootSection.SOC_THERMAL -> socThermal?.status
+        RootSection.MODEM_IMEI -> modemImei?.status
+        RootSection.PARTS_LOG -> partsLog?.status
+        RootSection.POWER_DRAIN -> powerDrain?.status
+        RootSection.MEMORY_CRASH -> memoryCrash?.status
+        RootSection.RF_CHIPS -> rfChips?.status
+        RootSection.CALIBRATION_MECH -> calibrationMech?.status
+        RootSection.USB_LIQUID -> usbLiquid?.status
+        RootSection.SYSTEM_SLOTS -> systemSlots?.status
+    }
+}
+
 object RootDiagnosticsEngine {
 
     @Volatile
@@ -323,15 +384,15 @@ object RootDiagnosticsEngine {
                     isRootGranted = false,
                     suVersion = "-",
                     identity = "uid!=0",
-                    message = "Root yetkisi alınamadı. KernelSU, Magisk veya APatch yöneticisinden CihazEksper için yetki verin."
+                    message = "Root yetkisi verilmedi. KernelSU, Magisk veya APatch içinden izin verin."
                 )
             } else {
-                val idOut = runCmd("id").firstOrNull().orEmpty().ifBlank { "uid=0(root)" }
+                val idOut = runCmd("id").firstOrNull().orEmpty().ifBlank { "uid=0" }
                 val suVer = runCmd("su -v 2>/dev/null || su -V 2>/dev/null").firstOrNull().orEmpty().ifBlank {
                     when {
                         idOut.contains("ksu", ignoreCase = true) -> "KernelSU"
                         idOut.contains("magisk", ignoreCase = true) -> "Magisk"
-                        else -> "su (root)"
+                        else -> "su"
                     }
                 }
                 RootStatusInfo(
@@ -339,7 +400,7 @@ object RootDiagnosticsEngine {
                     isRootGranted = true,
                     suVersion = suVer,
                     identity = idOut.take(72),
-                    message = "Root erişimi aktif ($suVer, salt-okunur teşhis)."
+                    message = "Root aktif: $suVer"
                 )
             }
         }.getOrElse { ex ->
@@ -348,7 +409,7 @@ object RootDiagnosticsEngine {
                 isRootGranted = false,
                 suVersion = "-",
                 identity = "-",
-                message = "Root kabuğu başlatılamadı: ${ex.localizedMessage ?: "su bulunamadı"}"
+                message = "Root başlatılamadı: ${ex.localizedMessage ?: "su bulunamadı"}"
             )
         }
     }
@@ -421,7 +482,7 @@ object RootDiagnosticsEngine {
         val lock = kv["LOCK"]
         val secSummary = when {
             knox == "1" -> "Knox 0x1"
-            knox == "0" && vboot == "green" -> "Knox 0x0 / Green"
+            knox == "0" && vboot == "green" -> "Knox 0x0"
             knox == "0" -> "Knox 0x0"
             lock == "0" -> "Bootloader Açık"
             vboot != null -> "AVB ${vboot.uppercase(Locale.US)}"
@@ -441,12 +502,78 @@ object RootDiagnosticsEngine {
         )
     }
 
-    // 1) PIL DONGUSU, GERCEK SOH VE CISD OMUR GECMISI
+    fun runSingleSection(
+        section: RootSection,
+        current: FullRootAuditBundle
+    ): Pair<FullRootAuditBundle, TestResult?> {
+        val status = if (current.status.isRootGranted && isRootReady()) {
+            current.status
+        } else {
+            probeRootAccess(forceReconnect = false)
+        }
+        if (!status.isRootGranted) {
+            return current.copy(status = status) to null
+        }
+        val base = current.copy(status = status)
+
+        return when (section) {
+            RootSection.BATTERY -> {
+                val r = auditBattery()
+                base.copy(battery = r) to TestResult(category = TestCategory.BATTERY, testName = section.title, status = r.status, measuredValue = r.summary)
+            }
+            RootSection.SECURITY -> {
+                val r = auditSecurity()
+                base.copy(security = r) to TestResult(category = TestCategory.ROOT_AUDIT, testName = section.title, status = r.status, measuredValue = r.summary)
+            }
+            RootSection.STORAGE -> {
+                val r = auditStorage()
+                base.copy(storage = r) to TestResult(category = TestCategory.STORAGE, testName = section.title, status = r.status, measuredValue = r.summary)
+            }
+            RootSection.SOC_THERMAL -> {
+                val r = auditSocThermal()
+                base.copy(socThermal = r) to TestResult(category = TestCategory.STRESS, testName = section.title, status = r.status, measuredValue = r.summary)
+            }
+            RootSection.MODEM_IMEI -> {
+                val r = auditModemAndImei()
+                base.copy(modemImei = r) to TestResult(category = TestCategory.IMEI, testName = section.title, status = r.status, measuredValue = r.summary)
+            }
+            RootSection.PARTS_LOG -> {
+                val r = auditPartsAndKernelLog()
+                base.copy(partsLog = r) to TestResult(category = TestCategory.ROOT_AUDIT, testName = section.title, status = r.status, measuredValue = r.summary)
+            }
+            RootSection.POWER_DRAIN -> {
+                val r = auditPowerDrain()
+                base.copy(powerDrain = r) to TestResult(category = TestCategory.BATTERY, testName = section.title, status = r.status, measuredValue = r.summary)
+            }
+            RootSection.MEMORY_CRASH -> {
+                val r = auditMemoryAndCrashes()
+                base.copy(memoryCrash = r) to TestResult(category = TestCategory.ROOT_AUDIT, testName = section.title, status = r.status, measuredValue = r.summary)
+            }
+            RootSection.RF_CHIPS -> {
+                val r = auditRfChips()
+                base.copy(rfChips = r) to TestResult(category = TestCategory.CONNECTIVITY, testName = section.title, status = r.status, measuredValue = r.summary)
+            }
+            RootSection.CALIBRATION_MECH -> {
+                val r = auditCalibrationAndMechanics()
+                base.copy(calibrationMech = r) to TestResult(category = TestCategory.ROOT_AUDIT, testName = section.title, status = r.status, measuredValue = r.summary)
+            }
+            RootSection.USB_LIQUID -> {
+                val r = auditUsbLiquid()
+                base.copy(usbLiquid = r) to TestResult(category = TestCategory.BATTERY, testName = section.title, status = r.status, measuredValue = r.summary)
+            }
+            RootSection.SYSTEM_SLOTS -> {
+                val r = auditSystemSlots()
+                base.copy(systemSlots = r) to TestResult(category = TestCategory.ROOT_AUDIT, testName = section.title, status = r.status, measuredValue = r.summary)
+            }
+        }
+    }
+
+    // 1) PIL DONGUSU VE OMUR
     fun auditBattery(): RootBatteryReport {
         val out = runCmd(
             """
             B=/sys/class/power_supply/battery
-            for k in battery_cycle cycle_count fg_cycle fg_sub_cycle fg_asoc fg_main_asoc fg_sub_asoc batt_soh batt_full_capacity charge_full charge_full_design fg_fullcapnom batt_main_fullcaprep batt_sub_fullcaprep charger_ic_name charging_type hv_charger_status hv_wc_charger_status wc_ic_chip_id wpc_qi_ver cisd_wire_count usb_temp chg_temp sub_bat_temp batt_swelling_control siop_level batt_inbat_voltage_ocv batt_voltage_now voltage_now; do
+            for k in battery_cycle cycle_count fg_cycle fg_sub_cycle fg_asoc fg_main_asoc fg_sub_asoc batt_soh batt_full_capacity charge_full charge_full_design fg_fullcapnom batt_main_fullcaprep batt_sub_fullcaprep charger_ic_name charging_type hv_charger_status hv_wc_charger_status wc_ic_chip_id wpc_qi_ver cisd_wire_count usb_temp chg_temp siop_level batt_inbat_voltage_ocv batt_voltage_now voltage_now; do
               if [ -r "${'$'}B/${'$'}k" ]; then
                 printf '%s=%s\n' "${'$'}k" "${'$'}(head -n 1 "${'$'}B/${'$'}k" 2>/dev/null)"
               fi
@@ -503,29 +630,23 @@ object RootDiagnosticsEngine {
 
         val protocol = buildList {
             kv["charging_type"]?.takeIf { it.isNotBlank() }?.let { add(it) }
-            if (kv["hv_charger_status"] == "1") add("Hızlı Şarj (HV/PD)")
+            if (kv["hv_charger_status"] == "1") add("Hızlı Şarj")
             if (kv["hv_wc_charger_status"] == "1") add("Hızlı Kablosuz")
-            cable["PD_HIGH"]?.toIntOrNull()?.takeIf { it > 0 }?.let { add("Süper Hızlı PD: $it kez") }
+            cable["PD_HIGH"]?.toIntOrNull()?.takeIf { it > 0 }?.let { add("PD: $it kez") }
             kv["wpc_qi_ver"]?.takeIf { it.isNotBlank() && it != "0" }?.let { add("Qi v$it") }
         }.joinToString(", ").ifBlank { "Standart" }
 
         val usbT = kv["usb_temp"]?.toLongOrNull()?.let { normalizeTempC(it) }
         val chgT = kv["chg_temp"]?.toLongOrNull()?.let { normalizeTempC(it) }
-        val subT = kv["sub_bat_temp"]?.toLongOrNull()?.let { normalizeTempC(it) }
-        val swelling = when (kv["batt_swelling_control"]) {
-            "0" -> "Normal (0)"
-            "1", "2" -> "Koruma Aktif (${kv["batt_swelling_control"]})"
-            else -> "Okunamadı"
-        }
 
         val reasons = mutableListOf<String>()
-        if (soh != null && soh < 75) reasons += "Pil gerçek kapasitesi %$soh düzeyinde (değişim eşiği %75 altı)."
-        else if (soh != null && soh < 85) reasons += "Pil kapasitesi %$soh seviyesine gerilemiş (orta yıpranma)."
-        if (cycle != null && cycle >= 800) reasons += "Şarj döngüsü yüksek ($cycle döngü)."
-        else if (cycle != null && cycle >= 500) reasons += "Şarj döngüsü orta-yüksek ($cycle döngü)."
-        if (swellTotal > 0) reasons += "Ömür boyunca $swellTotal kez pil şişme/termal koruma kaydı var."
-        if (usbOverheat > 0) reasons += "USB portunda $usbOverheat kez aşırı ısınma uyarısı kaydedilmiş."
-        if (ovpTotal > 0) reasons += "Aşırı voltaj (OVP) koruması $ovpTotal kez devreye girmiş."
+        if (soh != null && soh < 75) reasons += "Pil kapasitesi %$soh düzeyinde."
+        else if (soh != null && soh < 85) reasons += "Pil kapasitesi %$soh düzeyine gerilemiş."
+        if (cycle != null && cycle >= 800) reasons += "Şarj döngüsü yüksek: $cycle."
+        else if (cycle != null && cycle >= 500) reasons += "Şarj döngüsü orta-yüksek: $cycle."
+        if (swellTotal > 0) reasons += "$swellTotal şişme koruma kaydı var."
+        if (usbOverheat > 0) reasons += "USB aşırı ısınma: $usbOverheat kez."
+        if (ovpTotal > 0) reasons += "OVP koruması: $ovpTotal kez."
 
         val status = when {
             (soh != null && soh < 75) || (cycle != null && cycle >= 800) || swellTotal >= 5 -> TestStatus.FAIL
@@ -535,15 +656,13 @@ object RootDiagnosticsEngine {
         }
 
         val diagTitle = when (status) {
-            TestStatus.PASS -> "Pil Sağlığı ve Ömür Geçmişi Temiz"
-            TestStatus.WARN -> "Pil Yıpranma veya Geçmiş Uyarısı"
-            else -> "Pil Değişimi Önerilir"
+            TestStatus.PASS -> "Pil sağlıklı"
+            TestStatus.WARN -> "Pil uyarısı"
+            else -> "Pil değişimi gerekir"
         }
         val diagDetail = if (reasons.isEmpty()) {
-            val extra = if (maxBatLifeC != null) {
-                String.format(Locale.US, " Ömür boyu en yüksek pil sıcaklığı %.1f C, şişme ve USB aşırı ısınma kaydı 0.", maxBatLifeC)
-            } else ""
-            "Gerçek pil sağlığı (%${soh ?: "-"}) ve şarj döngüsü (${cycle ?: "-"}) sağlıklı aralıkta.$extra"
+            val maxStr = maxBatLifeC?.let { String.format(Locale.US, " Tepe sıcaklık %.1f C, şişme kaydı yok.", it) }.orEmpty()
+            "Kapasite %${soh ?: "-"}, döngü ${cycle ?: "-"}.$maxStr"
         } else {
             reasons.joinToString(" ")
         }
@@ -552,14 +671,13 @@ object RootDiagnosticsEngine {
             soh?.let { add("SOH %$it") }
             cycle?.let { add("$it döngü") }
             if (capNom != null && designMah != null) add("$capNom/$designMah mAh")
-            else if (fullMah != null && designMah != null) add("$fullMah/$designMah mAh")
-        }.joinToString(", ").ifBlank { "Sysfs pil verisi sınırlı" }
+        }.joinToString(", ").ifBlank { "Pil verisi sınırlı" }
 
         val extras = buildList {
-            kv["batt_main_fullcaprep"]?.let { add("Ana Hücre Kapasite" to "$it mAh") }
-            kv["batt_sub_fullcaprep"]?.let { add("Alt Hücre Kapasite" to "$it mAh") }
-            kv["batt_full_capacity"]?.let { add("Sistem Kapasite Skoru" to "%$it") }
-            cisd["AICL_CNT"]?.toIntOrNull()?.let { add("Zayıf Adaptör (AICL) Sayacı" to "$it kez") }
+            kv["batt_main_fullcaprep"]?.let { add("Ana Hücre" to "$it mAh") }
+            kv["batt_sub_fullcaprep"]?.let { add("Alt Hücre" to "$it mAh") }
+            kv["batt_full_capacity"]?.let { add("Kapasite Skoru" to "%$it") }
+            cisd["AICL_CNT"]?.toIntOrNull()?.let { add("AICL Sayacı" to "$it kez") }
         }
 
         return RootBatteryReport(
@@ -589,8 +707,6 @@ object RootDiagnosticsEngine {
             wirelessIc = kv["wc_ic_chip_id"] ?: "-",
             usbTempC = usbT,
             chargerTempC = chgT,
-            subBatteryTempC = subT,
-            swellingFlag = swelling,
             status = status,
             summary = summary,
             diagnosisTitle = diagTitle,
@@ -599,7 +715,7 @@ object RootDiagnosticsEngine {
         )
     }
 
-    // 2) KNOX, BOOTLOADER, DRM VE ORIJINALLIK
+    // 2) KNOX VE BOOTLOADER
     fun auditSecurity(): RootSecurityReport {
         val props = readProps(
             "ro.boot.verifiedbootstate",
@@ -631,47 +747,44 @@ object RootDiagnosticsEngine {
         val apMap = parseJsonStringMap(kv["APINFO"].orEmpty())
 
         val selinux = kv["SELINUX"].orEmpty().ifBlank { "-" }
-        val suVer = kv["SUVER"].orEmpty().ifBlank { "su (uid=0)" }
+        val suVer = kv["SUVER"].orEmpty().ifBlank { "su" }
         val vboot = props["ro.boot.verifiedbootstate"] ?: "-"
         val lockedRaw = props["ro.boot.flash.locked"]
         val lockedText = when (lockedRaw) {
-            "1" -> "Kilitli (1)"
-            "0" -> "Açık / Unlocked (0)"
+            "1" -> "Kilitli"
+            "0" -> "Açık"
             else -> lockedRaw ?: "-"
         }
         val vbmeta = props["ro.boot.vbmeta.device_state"] ?: "-"
         val knoxRaw = props["ro.boot.warranty_bit"]
         val knoxText = when (knoxRaw) {
-            "0" -> "0x0 (Tetiklenmemiş)"
-            "1" -> "0x1 (Tetiklenmiş)"
-            else -> knoxRaw ?: "Samsung dışı cihaz"
+            "0" -> "0x0"
+            "1" -> "0x1"
+            else -> knoxRaw ?: "Yok"
         }
 
-        val pcbRev = apMap["HW_REV"]?.let { "Rev $it" }
-            ?: props["ro.boot.hardware.revision"]
-            ?: "-"
+        val pcbRev = apMap["HW_REV"]?.let { "Rev $it" } ?: props["ro.boot.hardware.revision"] ?: "-"
         val firstApi = props["ro.product.first_api_level"]?.let { "API $it" } ?: "-"
-        val widevine = if (props["drm.service.enabled"] == "true") "DRM Servisi Aktif" else "Kontrol edilemedi"
+        val widevine = if (props["drm.service.enabled"] == "true") "Aktif" else "-"
 
         val alerts = mutableListOf<String>()
-        if (knoxRaw == "1") alerts += "Samsung Knox garanti biti 0x1 (cihazda daha önce yetkisiz yazılım/boot değişikliği yapılmış)."
-        if (lockedRaw == "0") alerts += "Bootloader kilidi açık (Unlocked)."
-        if (vboot.equals("orange", true) || vboot.equals("red", true)) alerts += "Verified Boot durumu '$vboot' (resmi kilitli imzadan farklı)."
-        if (selinux.equals("Permissive", true)) alerts += "SELinux Permissive modda (güvenlik politikası gevşetilmiş)."
+        if (knoxRaw == "1") alerts += "Knox 0x1 tetiklenmiş."
+        if (lockedRaw == "0") alerts += "Bootloader kilidi açık."
+        if (vboot.equals("orange", true) || vboot.equals("red", true)) alerts += "Verified Boot: $vboot."
+        if (selinux.equals("Permissive", true)) alerts += "SELinux Permissive."
 
         val status = if (alerts.isEmpty()) TestStatus.PASS else TestStatus.WARN
-        val diagTitle = if (alerts.isEmpty()) "Bootloader ve Sistem Bütünlüğü Doğrulandı" else "Güvenlik / Bootloader Değişikliği Tespit Edildi"
+        val diagTitle = if (alerts.isEmpty()) "Bütünlük normal" else "Bootloader / Knox değişikliği"
         val diagDetail = if (alerts.isEmpty()) {
-            "Verified Boot '$vboot', Bootloader kilitli, SELinux Enforcing ve Knox 0x0 raporlanıyor. Root çekirdek/modül seviyesinde aktif ($suVer)."
+            "AVB $vboot, bootloader kilitli, SELinux $selinux, Knox $knoxText."
         } else {
             alerts.joinToString(" ")
         }
 
         val summary = buildList {
-            add("AVB: $vboot")
-            add("Bootloader: $lockedText")
-            if (knoxRaw != null) add("Knox: 0x$knoxRaw")
-            add("SELinux: $selinux")
+            add("AVB $vboot")
+            add("Bootloader $lockedText")
+            if (knoxRaw != null) add("Knox 0x$knoxRaw")
         }.joinToString(", ")
 
         return RootSecurityReport(
@@ -699,7 +812,7 @@ object RootDiagnosticsEngine {
         )
     }
 
-    // 3) UFS / NAND ASINMA VE BOLUM SAGLIGI (ZERO FALSE POSITIVE!)
+    // 3) UFS / NAND OMRU
     fun auditStorage(): RootStorageReport {
         val out = runCmd(
             """
@@ -730,7 +843,7 @@ object RootDiagnosticsEngine {
             echo "QDEPTH=${'$'}(cat /sys/block/sda/device/queue_depth 2>/dev/null)"
             echo "SCHED=${'$'}(cat /sys/block/sda/queue/scheduler 2>/dev/null)"
             echo "FS=${'$'}(mount | grep ' /data ' | head -n 1 | awk '{print ${'$'}5}')"
-            echo "DF=${'$'}(df -h /data 2>/dev/null | tail -n 1 | awk '{print ${'$'}3 \" / \" ${'$'}2 \" (\" ${'$'}5 \")\"}')"
+            echo "DF=${'$'}(df -h /data 2>/dev/null | tail -n 1 | awk '{print ${'$'}3 \" / \" ${'$'}2 \" \" ${'$'}5}')"
             """.trimIndent()
         )
         val kv = parseKeyValues(out)
@@ -747,30 +860,28 @@ object RootDiagnosticsEngine {
         val ltbCode = parseHexOrInt(ltbRaw)
         val eolCode = parseHexOrInt(kv["EOL"])
 
-        val ltaText = decodeUfsLifeTimeDetailed(ltaRaw)
-        val ltbText = decodeUfsLifeTimeDetailed(ltbRaw)
+        val ltaText = decodeUfsLifeTimeShort(ltaRaw)
+        val ltbText = decodeUfsLifeTimeShort(ltbRaw)
         val eolText = when (eolCode) {
-            1 -> "Normal (0x01)"
-            2 -> "Uyarı — %80 yedek blok kullanıldı (0x02)"
-            3 -> "Kritik — Ömür sonu yakın (0x03)"
-            else -> kv["EOL"] ?: "Okunamadı"
+            1 -> "Normal"
+            2 -> "Uyarı, %80 blok dolu"
+            3 -> "Kritik"
+            else -> kv["EOL"] ?: "-"
         }
 
         val ioErr = parseHexOrInt(kv["IOERR"]) ?: 0
         val ioTmo = parseHexOrInt(kv["IOTMO"]) ?: 0
-
-        // Linux SCSI ioerr_cnt acilista UNIT_ATTENTION nedeniyle 1-5 arasi normal sayac uretir (false positive onleme!)
         val activeSched = Regex("\\[([^]]+)]").find(kv["SCHED"].orEmpty())?.groupValues?.getOrNull(1)
             ?: kv["SCHED"]?.trim()?.ifBlank { "-" } ?: "-"
 
         val issues = mutableListOf<String>()
-        if (eolCode == 3) issues += "NAND ömür sonu (EOL) kritik seviyede (0x03)."
-        else if (eolCode == 2) issues += "NAND yedek bloklarının %80'i tüketilmiş (EOL 0x02)."
-        if (ltaCode != null && ltaCode >= 9) issues += "NAND A bölgesi aşınması %80 üzerinde."
-        else if (ltaCode != null && ltaCode >= 6) issues += "NAND A bölgesi orta-yüksek aşınmada (${decodeUfsLifeTimeShort(ltaRaw)})."
-        if (ltbCode != null && ltbCode >= 9) issues += "NAND B bölgesi aşınması %80 üzerinde."
-        if (ioTmo >= 2) issues += "$ioTmo adet disk I/O zaman aşımı kaydedilmiş."
-        if (ioErr >= 20) issues += "SCSI I/O hata sayacı yüksek ($ioErr — kablo/kontrolcü veya NAND bozulması işareti olabilir)."
+        if (eolCode == 3) issues += "EOL kritik."
+        else if (eolCode == 2) issues += "Yedek blokların %80'i dolmuş."
+        if (ltaCode != null && ltaCode >= 9) issues += "NAND A aşınması %80 üstü."
+        else if (ltaCode != null && ltaCode >= 6) issues += "NAND A aşınması $ltaText."
+        if (ltbCode != null && ltbCode >= 9) issues += "NAND B aşınması %80 üstü."
+        if (ioTmo >= 2) issues += "$ioTmo I/O zaman aşımı."
+        if (ioErr >= 20) issues += "Yüksek SCSI hata sayacı: $ioErr."
 
         val status = when {
             eolCode == 3 || (ltaCode != null && ltaCode >= 9) || (ltbCode != null && ltbCode >= 9) || ioErr >= 100 || ioTmo >= 5 -> TestStatus.FAIL
@@ -780,30 +891,28 @@ object RootDiagnosticsEngine {
         }
 
         val diagTitle = when (status) {
-            TestStatus.PASS -> "Depolama Çipi Sağlıklı"
-            TestStatus.WARN -> "Depolama Aşınma / I/O Uyarısı"
-            else -> "Kritik NAND Ömrü / Disk Hatası"
+            TestStatus.PASS -> "Depolama çipi sağlıklı"
+            TestStatus.WARN -> "Depolama uyarısı"
+            else -> "Kritik NAND hatası"
         }
         val diagDetail = if (issues.isEmpty()) {
-            val bootNote = if (ioErr in 1..19) {
-                " Görülen $ioErr SCSI sayacı açılışta oluşan standart UNIT_ATTENTION yanıtıdır; gerçek disk hatası değildir."
-            } else ""
-            "$vendorModel (${decodeUfsSpecVersion(kv["SPEC"])}) aşınma düzeyi ${decodeUfsLifeTimeShort(ltaRaw)} ve EOL Normal.$bootNote"
+            "$vendorModel, aşınma $ltaText, EOL $eolText."
         } else {
             issues.joinToString(" ")
         }
 
+        val specStr = decodeUfsSpecVersion(kv["SPEC"])
         val summary = buildList {
-            add("$type (${decodeUfsSpecVersion(kv["SPEC"])})")
-            if (ltaCode != null) add("Aşınma ${decodeUfsLifeTimeShort(ltaRaw)}")
-            if (eolCode != null) add("EOL ${if (eolCode == 1) "Normal" else "Uyarı"}")
+            add(if (specStr != "-") specStr else type)
+            if (ltaCode != null) add("Aşınma $ltaText")
+            if (eolCode != null) add("EOL $eolText")
         }.joinToString(", ")
 
         return RootStorageReport(
             storageType = type,
             vendorModel = vendorModel,
             firmwareRev = kv["SCSI_REV"] ?: "-",
-            specVersion = decodeUfsSpecVersion(kv["SPEC"]),
+            specVersion = specStr,
             lifeTimeA = ltaText,
             lifeTimeB = ltbText,
             eolStatus = eolText,
@@ -820,7 +929,7 @@ object RootDiagnosticsEngine {
         )
     }
 
-    // 4) SOC SILIKON, CPU/GPU FREKANS, TERMAL BOLGELER VE AKTIF THROTTLING
+    // 4) SOC VE TERMAL BOLGELER
     fun auditSocThermal(): RootSocThermalReport {
         val out = runCmd(
             """
@@ -830,7 +939,6 @@ object RootDiagnosticsEngine {
             echo "SOC_FAM=${'$'}(cat /sys/devices/soc0/family 2>/dev/null)"
             echo "SOC_MACH=${'$'}(cat /sys/devices/soc0/machine 2>/dev/null)"
             echo "SOC_REV=${'$'}(cat /sys/devices/soc0/revision 2>/dev/null)"
-            echo "SOC_ID=${'$'}(cat /sys/devices/soc0/soc_id 2>/dev/null)"
             echo "SOC_SER=${'$'}(cat /sys/devices/soc0/serial_number 2>/dev/null)"
             for c in /sys/devices/system/cpu/cpu[0-9]*; do
               ID=${'$'}{c##*cpu}
@@ -899,8 +1007,7 @@ object RootDiagnosticsEngine {
         val socSilicon = listOfNotNull(
             kv["SOC_MFG"]?.takeIf { it.isNotBlank() },
             kv["SOC_MOD"]?.takeIf { it.isNotBlank() },
-            kv["SOC_FAM"]?.takeIf { it.isNotBlank() },
-            kv["SOC_MACH"]?.takeIf { it.isNotBlank() }?.let { "($it)" },
+            kv["SOC_MACH"]?.takeIf { it.isNotBlank() },
             kv["SOC_REV"]?.takeIf { it.isNotBlank() }?.let { "Rev $it" }
         ).distinct().joinToString(" ").ifBlank { "-" }
 
@@ -910,9 +1017,9 @@ object RootDiagnosticsEngine {
             val range = if (ids.size == 1) "CPU ${ids.first()}" else "CPU ${ids.first()}-${ids.last()}"
             val avgCurMhz = (list.map { it.curKhz }.average() / 1000.0).roundToInt()
             val label = when {
-                groupedCpus.size == 1 -> "Tüm Çekirdekler"
-                idx == 0 -> "Verimlilik Kümesi"
-                idx == groupedCpus.size - 1 -> "Performans / Prime"
+                groupedCpus.size == 1 -> "Çekirdekler"
+                idx == 0 -> "Verimlilik"
+                idx == groupedCpus.size - 1 -> "Performans"
                 else -> "Orta Küme"
             }
             CpuClusterInfo(label, range, avgCurMhz, maxKhz / 1000, list.first().gov)
@@ -940,9 +1047,7 @@ object RootDiagnosticsEngine {
             "${formatFreqMhz(kv["GPU_MIN"]!!)} / ${formatFreqMhz(kv["GPU_MAX"]!!)}"
         } else "-"
 
-        val zramSummary = parseZramSummary(kv["ZRAM"].orEmpty())
         val peakAny = listOfNotNull(cpuPeak, gpuPeak).maxOrNull() ?: 0f
-
         val status = when {
             peakAny >= 85f -> TestStatus.FAIL
             peakAny >= 72f || mitigations.size >= 3 -> TestStatus.WARN
@@ -950,21 +1055,20 @@ object RootDiagnosticsEngine {
             else -> TestStatus.WARN
         }
         val diagTitle = when (status) {
-            TestStatus.PASS -> "SoC ve Termal Bölgeler Normal"
-            TestStatus.WARN -> "Yüksek Sıcaklık veya Aktif Termal Kısma"
-            else -> "Kritik SoC Isınması"
+            TestStatus.PASS -> "Sıcaklık ve frekans normal"
+            TestStatus.WARN -> "Yüksek sıcaklık veya kısma"
+            else -> "Kritik SoC ısınması"
         }
         val diagDetail = when {
-            peakAny >= 85f -> String.format(Locale.US, "İşlemci/GPU tepe sıcaklığı %.1f C ile kritik sınırda; soğutma macunu/buhar odası veya arka plan yükü kontrol edilmeli.", peakAny)
-            mitigations.isNotEmpty() -> "Şu an ${mitigations.size} termal kısma (throttling) kuralı aktif. Cihaz şarjda veya yoğun yük altındaysa bu normaldir."
-            else -> String.format(Locale.US, "${zones.size} sensör bölgesi normal aralıkta (CPU tepe %.1f C). Aktif termal kısma yok.", cpuPeak ?: 0f)
+            peakAny >= 85f -> String.format(Locale.US, "Tepe sıcaklık %.1f C, termal sınır aşıldı.", peakAny)
+            mitigations.isNotEmpty() -> "${mitigations.size} termal kısma kuralı aktif."
+            else -> String.format(Locale.US, "${zones.size} sensör normal, CPU tepe %.1f C, aktif kısma yok.", cpuPeak ?: 0f)
         }
 
         val summary = buildList {
             cpuPeak?.let { add(String.format(Locale.US, "CPU %.1f C", it)) }
             gpuPeak?.let { add(String.format(Locale.US, "GPU %.1f C", it)) }
-            if (mitigations.isNotEmpty()) add("${mitigations.size} kısma aktif")
-            else add("Kısma yok")
+            if (mitigations.isNotEmpty()) add("${mitigations.size} kısma") else add("Kısma yok")
         }.joinToString(", ")
 
         return RootSocThermalReport(
@@ -983,7 +1087,7 @@ object RootDiagnosticsEngine {
             totalZones = zones.size,
             hottestZones = zones.sortedByDescending { it.tempC }.take(10),
             activeMitigations = mitigations.take(8),
-            zramSummary = zramSummary,
+            zramSummary = parseZramSummary(kv["ZRAM"].orEmpty()),
             status = status,
             summary = summary,
             diagnosisTitle = diagTitle,
@@ -991,7 +1095,7 @@ object RootDiagnosticsEngine {
         )
     }
 
-    // 5) OTOMATIK IMEI 1/2, MODEM VE CANLI 5G/LTE RADYO (SADECE ROOT MODUNDA!)
+    // 5) IMEI 1/2 VE MODEM
     fun auditModemAndImei(): RootModemImeiReport {
         val foundImeis = linkedSetOf<String>()
         val queries = listOf(
@@ -1018,15 +1122,10 @@ object RootDiagnosticsEngine {
         val imei1Valid = imei1 != null && ImeiValidator.validate(imei1).isValid
         val imei2Valid = imei2 != null && ImeiValidator.validate(imei2).isValid
 
-        val props = readProps(
-            "gsm.version.baseband",
-            "gsm.sim.state",
-            "gsm.operator.alpha",
-            "ro.boot.hardware.sku"
-        )
+        val props = readProps("gsm.version.baseband", "gsm.sim.state", "gsm.operator.alpha", "ro.boot.hardware.sku")
         val extra = runCmd(
             """
-            if [ -d /mnt/vendor/efs ] || [ -d /efs ]; then echo "EFS=Mevcut (/efs)"; else echo "EFS=Standart bölüm"; fi
+            if [ -d /mnt/vendor/efs ] || [ -d /efs ]; then echo "EFS=Mevcut"; else echo "EFS=Standart"; fi
             echo "MAC=${'$'}(cat /sys/class/net/wlan0/address 2>/dev/null || ip link show wlan0 2>/dev/null | awk '/link\/ether/ {print ${'$'}2}')"
             echo "SVC=${'$'}(dumpsys telephony.registry 2>/dev/null | grep -m 1 'mServiceState=' | head -c 260)"
             echo "SIG=${'$'}(dumpsys telephony.registry 2>/dev/null | grep -m 1 'mSignalStrength=' | head -c 240)"
@@ -1039,7 +1138,7 @@ object RootDiagnosticsEngine {
         val voiceTech = Regex("getRilVoiceRadioTechnology=\\d+\\(([^)]+)\\)").find(svc)?.groupValues?.getOrNull(1)
         val dataTech = Regex("getRilDataRadioTechnology=\\d+\\(([^)]+)\\)").find(svc)?.groupValues?.getOrNull(1)
         val regState = if (svc.contains("IN_SERVICE")) "Serviste" else if (svc.contains("OUT_OF_SERVICE")) "Servis Dışı" else "-"
-        val radioTech = listOfNotNull(regState.takeIf { it != "-" }, dataTech ?: voiceTech).joinToString(" / ").ifBlank { "-" }
+        val radioTech = listOfNotNull(regState.takeIf { it != "-" }, dataTech ?: voiceTech).joinToString(", ").ifBlank { "-" }
 
         val rsrp = Regex("rsrp=(-?\\d+)").find(sig)?.groupValues?.getOrNull(1)?.takeIf { it != "2147483647" }
         val rsrq = Regex("rsrq=(-?\\d+)").find(sig)?.groupValues?.getOrNull(1)?.takeIf { it != "2147483647" }
@@ -1048,7 +1147,7 @@ object RootDiagnosticsEngine {
             rsrp?.let { add("RSRP $it dBm") }
             rsrq?.let { add("RSRQ $it dB") }
             level?.let { add("Seviye $it/4") }
-        }.joinToString(", ").ifBlank { "Sinyal verisi okunamadı" }
+        }.joinToString(", ").ifBlank { "-" }
 
         val baseband = props["gsm.version.baseband"] ?: "-"
         val status = when {
@@ -1057,14 +1156,14 @@ object RootDiagnosticsEngine {
             else -> TestStatus.WARN
         }
         val diagTitle = when (status) {
-            TestStatus.PASS -> "IMEI ve Modem Doğrulandı"
-            TestStatus.WARN -> "IMEI Otomatik Okunamadı"
-            else -> "Modem / Baz Bant Hatası"
+            TestStatus.PASS -> "IMEI ve modem doğrulandı"
+            TestStatus.WARN -> "IMEI okunamadı"
+            else -> "Baz bant hatası"
         }
         val diagDetail = when (status) {
-            TestStatus.PASS -> "Sistem telefon servisinden ${if (imei2 != null) "2 adet (Çift SIM/eSIM)" else "1 adet"} geçerli Luhn IMEI ve baz bant sürümü başarıyla okundu. BTK kaydı için kopyalayıp sorgulayabilirsiniz."
-            TestStatus.WARN -> "Baz bant sağlam ancak bu ROM/Android sürümünde iphonesubinfo işlem kodu IMEI döndürmedi."
-            else -> "Baz bant (modem) sürümü okunamadı; EFS veya modem anakart arızası riski var."
+            TestStatus.PASS -> "${if (imei2 != null) "2 IMEI" else "1 IMEI"} Luhn doğrulamasından geçti, baz bant aktif."
+            TestStatus.WARN -> "Baz bant sağlam, iphonesubinfo IMEI döndürmedi."
+            else -> "Baz bant sürümü okunamadı."
         }
 
         val summary = buildList {
@@ -1093,7 +1192,7 @@ object RootDiagnosticsEngine {
         )
     }
 
-    // 6) EKRAN PANELI, KAMERA SENSOR KIMLIKLERI VE SIFIR-FALSE-POSITIVE DMESG HATA LOGU
+    // 6) PANEL, KAMERA VE HATA LOGU
     fun auditPartsAndKernelLog(): RootPartsLogReport {
         val out = runCmd(
             """
@@ -1103,7 +1202,6 @@ object RootDiagnosticsEngine {
             echo "OCTA_ID=${'$'}(cat /sys/class/lcd/panel/octa_id 2>/dev/null | head -n 1)"
             echo "AGING=${'$'}(cat /sys/class/lcd/panel/panel_aging 2>/dev/null | head -n 1)"
             echo "VRR=${'$'}(cat /sys/class/lcd/panel/vrr 2>/dev/null | head -n 1)"
-            echo "SF_MODE=${'$'}(dumpsys SurfaceFlinger 2>/dev/null | grep -m 1 -E 'activeMode|refresh-rate' | head -c 90)"
             echo "TOUCH=${'$'}(grep -h '' /sys/class/input/input*/name 2>/dev/null | grep -iE 'touch|sec_touchscreen|goodix|synaptics|ft5|novatek|himax' | sort -u | tr '\n' ', ')"
             for f in /sys/class/camera/rear/rear_camtype /sys/class/camera/rear/rear2_camtype /sys/class/camera/rear/rear3_camtype /sys/class/camera/rear/rear4_camtype; do
               if [ -r "${'$'}f" ]; then echo "RCAM=${'$'}(cat "${'$'}f" 2>/dev/null)"; fi
@@ -1134,12 +1232,12 @@ object RootDiagnosticsEngine {
         val cleanMfg = formatPanelDate(kv["MFG_DATE"].orEmpty())
         val agingVal = kv["AGING"]?.toIntOrNull()
         val agingText = when (agingVal) {
-            0 -> "0 (Yanık / aşınma yok)"
+            0 -> "0, yanık yok"
             null -> "-"
             else -> "Seviye $agingVal"
         }
         val vrrParts = kv["VRR"].orEmpty().trim().split(Regex("\\s+"))
-        val vrrText = if (vrrParts.size >= 2) "${vrrParts[1]} - ${vrrParts[0]} Hz (LTPO)" else kv["VRR"]?.ifBlank { "-" } ?: "-"
+        val vrrText = if (vrrParts.size >= 2) "${vrrParts[1]} - ${vrrParts[0]} Hz" else kv["VRR"]?.ifBlank { "-" } ?: "-"
 
         val status = when {
             kErrs.size >= 5 -> TestStatus.FAIL
@@ -1147,30 +1245,29 @@ object RootDiagnosticsEngine {
             else -> TestStatus.PASS
         }
         val diagTitle = when (status) {
-            TestStatus.PASS -> "Parça Kimlikleri Okundu, Donanım Hatası Yok"
-            TestStatus.WARN -> "Çekirdek Logunda ${kErrs.size} Donanım Hatası Var"
-            else -> "Çoklu Çekirdek Donanım Hatası Tespit Edildi"
+            TestStatus.PASS -> "Donanım hatası yok"
+            TestStatus.WARN -> "${kErrs.size} çekirdek hatası"
+            else -> "Çoklu donanım hatası"
         }
         val diagDetail = if (kErrs.isEmpty()) {
-            "Orijinal ekran paneli (${kv["LCD_TYPE"] ?: "DRM"}), kamera sensör kimlikleri okundu. Çekirdek (dmesg) loglarında gerçek I2C NACK, UFS abort, termal kapanma veya kernel panic bulunmadı."
+            "Panel ve kamera kimlikleri okundu, çekirdekte I2C/UFS/termal hata kaydı yok."
         } else {
-            "Çekirdek logunda ${kErrs.size} adet gerçek donanım/veriyolu hatası yakalandı (sıfır hata telemetrileri hariç tutuldu). Aşağıdaki satırları inceleyin."
+            "Çekirdek logunda ${kErrs.size} donanım hatası yakalandı."
         }
 
         val summary = buildList {
-            kv["LCD_TYPE"]?.takeIf { it.isNotBlank() }?.let { add("Panel: $it") }
-            if (rearCams.isNotEmpty()) add("${rearCams.size} arka kamera ID")
-            add("Gerçek hata: ${kErrs.size}")
+            kv["LCD_TYPE"]?.takeIf { it.isNotBlank() }?.let { add(it) }
+            if (rearCams.isNotEmpty()) add("${rearCams.size} arka kamera")
+            add("${kErrs.size} hata")
         }.joinToString(", ")
 
         return RootPartsLogReport(
-            panelType = kv["LCD_TYPE"]?.ifBlank { "Standart DRM" } ?: "Standart DRM",
+            panelType = kv["LCD_TYPE"]?.ifBlank { "DRM" } ?: "DRM",
             panelName = kv["PANEL_NAME"]?.ifBlank { "-" } ?: "-",
             panelManufacture = cleanMfg,
             panelOctaId = kv["OCTA_ID"]?.take(28)?.ifBlank { "-" } ?: "-",
             panelAging = agingText,
             panelVrr = vrrText,
-            displayMode = kv["SF_MODE"]?.ifBlank { "-" } ?: "-",
             touchControllers = kv["TOUCH"]?.trimEnd(',', ' ')?.ifBlank { "-" } ?: "-",
             rearCameras = rearCams,
             frontCamera = kv["FCAM"]?.ifBlank { "-" } ?: "-",
@@ -1184,7 +1281,7 @@ object RootDiagnosticsEngine {
         )
     }
 
-    // 7) GUC TUKETIMI, WAKELOCK VE BOSTA AKIS (YENI!)
+    // 7) GUC VE WAKELOCK
     fun auditPowerDrain(): RootPowerDrainReport {
         val out = runCmd(
             """
@@ -1203,9 +1300,8 @@ object RootDiagnosticsEngine {
         val kv = mutableMapOf<String, String>()
         val wakeLocks = mutableListOf<String>()
         out.forEach { line ->
-            if (line.startsWith("WL=")) {
-                wakeLocks += line.removePrefix("WL=").trim().take(85)
-            } else {
+            if (line.startsWith("WL=")) wakeLocks += line.removePrefix("WL=").trim().take(85)
+            else {
                 val idx = line.indexOf('=')
                 if (idx > 0) kv[line.substring(0, idx).trim()] = line.substring(idx + 1).trim()
             }
@@ -1221,13 +1317,13 @@ object RootDiagnosticsEngine {
         val wCnt = kv["WCNT"]?.toIntOrNull() ?: 0
 
         val issues = mutableListOf<String>()
-        if (sag != null && sag >= 250) issues += "Pil yük altında yüksek voltaj düşümü gösteriyor ($sag mV — yüksek iç direnç işareti)."
-        if (siop != null && siop < 50) issues += "Sistem termal güç limiti (SIOP) %$siop düzeyine kısılmış."
+        if (sag != null && sag >= 250) issues += "Yüksek voltaj düşümü: $sag mV."
+        if (siop != null && siop < 50) issues += "SIOP güç limiti %$siop."
 
         val status = if (issues.isEmpty()) TestStatus.PASS else TestStatus.WARN
-        val diagTitle = if (issues.isEmpty()) "Güç Akışı ve İç Direnç Normal" else "Güç / Voltaj Düşümü Uyarısı"
+        val diagTitle = if (issues.isEmpty()) "Güç akışı normal" else "Güç uyarısı"
         val diagDetail = if (issues.isEmpty()) {
-            "OCV ile yük voltajı arasındaki fark ${sag ?: 0} mV ile sağlıklı (düşük iç direnç). Aktif wakelock sayısı: ${wakeLocks.size}."
+            "OCV/yük farkı ${sag ?: 0} mV, aktif wakelock ${wakeLocks.size}."
         } else {
             issues.joinToString(" ")
         }
@@ -1236,8 +1332,7 @@ object RootDiagnosticsEngine {
             curNow?.let { add("$it mA") }
             powerW?.let { add(String.format(Locale.US, "%.2f W", it)) }
             sag?.let { add("Düşüm $it mV") }
-            siop?.let { add("SIOP %$it") }
-        }.joinToString(", ").ifBlank { "Güç verisi okundu" }
+        }.joinToString(", ").ifBlank { "Güç okundu" }
 
         return RootPowerDrainReport(
             currentNowMa = curNow,
@@ -1258,7 +1353,7 @@ object RootDiagnosticsEngine {
         )
     }
 
-    // 8) LPDDR BELLEK, KERNEL PSI VE PSTORE / TOMBSTONE COKME GECMISI (YENI!)
+    // 8) LPDDR VE PANIC LOG
     fun auditMemoryAndCrashes(): RootMemoryCrashReport {
         val out = runCmd(
             """
@@ -1276,10 +1371,10 @@ object RootDiagnosticsEngine {
         val kv = parseKeyValues(out)
         val ddrMap = parseJsonStringMap(kv["DDR_HW"].orEmpty())
         val dramVendor = when (ddrMap["DDRV"]) {
-            "SEC" -> "Samsung Electronics (SEC)"
+            "SEC" -> "Samsung"
             "HYX" -> "SK Hynix"
             "MIC" -> "Micron"
-            else -> ddrMap["DDRV"] ?: "Standart LPDDR"
+            else -> ddrMap["DDRV"] ?: "LPDDR"
         }
 
         val memTotalMb = (kv["MemTotal:"]?.toLongOrNull() ?: 0L) / 1024L
@@ -1299,17 +1394,17 @@ object RootDiagnosticsEngine {
             else -> TestStatus.PASS
         }
         val diagTitle = when (status) {
-            TestStatus.PASS -> "Çekirdek Çökmesi (Panic) Yok, Bellek Sağlıklı"
-            TestStatus.WARN -> "Pstore'da $pstore Kernel Panic Kaydı Bulundu"
-            else -> "Tekrarlayan Kernel Panic / Kararsızlık Riski"
+            TestStatus.PASS -> "Kernel panic yok"
+            TestStatus.WARN -> "$pstore kernel panic kaydı"
+            else -> "Tekrarlayan kernel panic"
         }
         val diagDetail = if (pstore == 0) {
-            "Çekirdek çökme alanı (/sys/fs/pstore) tamamen temiz (0 kayıt). Uygulama çökme arşivi ($tombs tombstone) normal Android işletim sistemi birikimidir; anakart/RAM arızası göstermez."
+            "pstore temiz, çekirdek çökmesi yok. Kullanılabilir RAM: $memAvailMb MB."
         } else {
-            "/sys/fs/pstore içinde $pstore adet çekirdek çökme (ramoops/panic) dosyası tespit edildi. Ani yeniden başlama veya RAM/SoC kararsızlığı açısından incelenmelidir."
+            "pstore içinde $pstore çekirdek çökme kaydı bulundu."
         }
 
-        val summary = "RAM $memAvailMb/$memTotalMb MB boş, Kernel Panic: $pstore, PSI CPU: $psiCpu"
+        val summary = "$memAvailMb/$memTotalMb MB boş, Panic $pstore"
 
         return RootMemoryCrashReport(
             dramVendor = dramVendor,
@@ -1331,7 +1426,7 @@ object RootDiagnosticsEngine {
         )
     }
 
-    // 9) WI-FI 6E/7, BLUETOOTH, NFC VE GNSS CIP TESHISI (YENI!)
+    // 9) RF CIPLER
     fun auditRfChips(): RootRfChipsReport {
         val out = runCmd(
             """
@@ -1340,7 +1435,6 @@ object RootDiagnosticsEngine {
             echo "WIFI_INFO=${'$'}(dumpsys wifi 2>/dev/null | grep -m 1 'mWifiInfo ' | head -c 220)"
             echo "WIFI_STD=${'$'}(dumpsys wifi 2>/dev/null | grep -m 1 -iE 'Wi-Fi standard|Supported standards|6GHz' | head -c 120)"
             echo "BT_EN=${'$'}(dumpsys bluetooth_manager 2>/dev/null | grep -m 1 'enabled:' | tr -d ' ')"
-            echo "BT_BOND=${'$'}(dumpsys bluetooth_manager 2>/dev/null | grep -c 'Bonded devices' 2>/dev/null)"
             echo "BT_AUDIO=${'$'}(dumpsys bluetooth_manager 2>/dev/null | grep -iE 'LeAudio|A2dpService|LDAC|aptX' | head -n 2 | tr '\n' '; ' | head -c 110)"
             echo "NFC_ST=${'$'}(dumpsys nfc 2>/dev/null | grep -m 1 -E 'mState=|NfcService' | head -c 80)"
             echo "GNSS=${'$'}(dumpsys location 2>/dev/null | grep -m 1 -iE 'gnss|hardware|year' | head -c 110)"
@@ -1355,39 +1449,33 @@ object RootDiagnosticsEngine {
             rssi?.takeIf { it != "-127" }?.let { add("$it dBm") }
             linkSpd?.takeIf { it != "-1" }?.let { add("$it Mbps") }
             freq?.takeIf { it != "-1" }?.let { add("$it MHz") }
-        }.joinToString(", ").ifBlank { "Şu an Wi-Fi bağlı değil" }
+        }.joinToString(", ").ifBlank { "Bağlı değil" }
 
         val wifiIf = kv["WIFI_IF"]?.ifBlank { "wlan0" } ?: "wlan0"
         val btStatus = when {
             kv["BT_EN"]?.contains("true", true) == true -> "Aktif"
-            kv["BT_EN"]?.contains("false", true) == true -> "Hazır (Kapalı)"
-            else -> "Servis mevcut"
+            kv["BT_EN"]?.contains("false", true) == true -> "Kapalı"
+            else -> "Hazır"
         }
-        val nfcStatus = kv["NFC_ST"]?.ifBlank { "NFC servisi kontrol edildi" } ?: "NFC servisi kontrol edildi"
 
         val status = if (wifiIf.isNotBlank()) TestStatus.PASS else TestStatus.WARN
-        val diagTitle = "RF ve Kablosuz Donanım Arayüzleri Sağlıklı"
-        val diagDetail = "Wi-Fi çekirdek arayüzü ($wifiIf), Bluetooth yığını ($btStatus), NFC ve GNSS servisleri donanım düzeyinde yanıt veriyor."
-        val summary = "Wi-Fi: $wifiLink, BT: $btStatus"
-
         return RootRfChipsReport(
             wifiInterface = wifiIf,
             wifiLinkDetail = wifiLink,
-            wifiStandards = kv["WIFI_STD"]?.ifBlank { "2.4 / 5 / 6 GHz uyumlu" } ?: "2.4 / 5 / 6 GHz",
+            wifiStandards = kv["WIFI_STD"]?.ifBlank { "2.4 / 5 / 6 GHz" } ?: "2.4 / 5 / 6 GHz",
             wifiMac = kv["WIFI_MAC"]?.ifBlank { "-" } ?: "-",
             btStatus = btStatus,
-            btBondedCount = kv["BT_BOND"] ?: "0",
             btAudioSupport = kv["BT_AUDIO"]?.trimEnd(';', ' ')?.ifBlank { "A2DP / BLE" } ?: "A2DP / BLE",
-            nfcChipStatus = nfcStatus,
-            gnssProviderDetail = kv["GNSS"]?.ifBlank { "GNSS Donanımı Hazır" } ?: "GNSS Donanımı Hazır",
+            nfcChipStatus = kv["NFC_ST"]?.ifBlank { "Hazır" } ?: "Hazır",
+            gnssProviderDetail = kv["GNSS"]?.ifBlank { "Hazır" } ?: "Hazır",
             status = status,
-            summary = summary,
-            diagnosisTitle = diagTitle,
-            diagnosisDetail = diagDetail
+            summary = "Wi-Fi $wifiLink, BT $btStatus",
+            diagnosisTitle = "RF arayüzleri aktif",
+            diagnosisDetail = "Wi-Fi $wifiIf, Bluetooth $btStatus, NFC ve GNSS servisleri yanıt veriyor."
         )
     }
 
-    // 10) PARMAK IZI IC, IC ANAKART KONNEKTORLERI, MENTESE VE SENSOR KALIBRASYONU (YENI!)
+    // 10) KONNEKTOR VE MEKANIK
     fun auditCalibrationAndMechanics(): RootCalibrationMechReport {
         val out = runCmd(
             """
@@ -1397,7 +1485,6 @@ object RootDiagnosticsEngine {
             echo "FP_RESET=${'$'}(cat /sys/class/fingerprint/fingerprint/resetcnt 2>/dev/null)"
             echo "CONN_CNT=${'$'}(cat /sys/class/sec/sec_detect_conn/connector_count 2>/dev/null)"
             echo "CONN_DISC=${'$'}(cat /sys/class/sec/sec_detect_conn/connector_disconnected_count 2>/dev/null)"
-            echo "CONN_ST=${'$'}(cat /sys/class/sec/sec_detect_conn/connector_state 2>/dev/null)"
             echo "HALL_CNT=${'$'}(cat /sys/class/sec/hall_ic/hall_count 2>/dev/null)"
             echo "FLIP_ST=${'$'}(cat /sys/class/sec/hall_ic/flip_status 2>/dev/null)"
             echo "CAM_CAL=${'$'}(cat /sys/class/camera/rear/rear2_eeprom_retry /sys/class/camera/rear/rear_eeprom_retry 2>/dev/null | head -n 1)"
@@ -1409,30 +1496,31 @@ object RootDiagnosticsEngine {
         val fpVendorModel = listOfNotNull(
             kv["FP_VENDOR"]?.takeIf { it.isNotBlank() },
             kv["FP_NAME"]?.takeIf { it.isNotBlank() }
-        ).joinToString(" ").ifBlank { "Standart Biyometrik HAL" }
+        ).joinToString(" ").ifBlank { "Standart HAL" }
 
         val fpType = when (kv["FP_TYPE"]) {
             "2" -> "Optik / Kapasitif"
-            "6" -> "Ultrasonik / Kapasitif (Kod 6)"
+            "6" -> "Ultrasonik / Kapasitif"
             else -> kv["FP_TYPE"]?.ifBlank { "-" } ?: "-"
         }
         val fpResets = kv["FP_RESET"]?.toIntOrNull() ?: 0
         val connTotal = kv["CONN_CNT"]?.toIntOrNull()
         val connDisc = kv["CONN_DISC"]?.toIntOrNull()
-        val connState = kv["CONN_ST"]?.ifBlank { "-" } ?: "-"
-        val hallCount = kv["HALL_CNT"]?.ifBlank { "-" } ?: "-"
-        val flipState = kv["FLIP_ST"]?.ifBlank { "-" } ?: "-"
+        val hallRaw = kv["HALL_CNT"].orEmpty()
+        val hallClean = Regex("\"FCNT\"\\s*:\\s*\"(\\d+)\"").find(hallRaw)?.groupValues?.getOrNull(1)
+            ?: hallRaw.ifBlank { "-" }
+        val flipState = when (kv["FLIP_ST"]) {
+            "0" -> "Açık"
+            "1" -> "Kapalı"
+            else -> kv["FLIP_ST"]?.ifBlank { "-" } ?: "-"
+        }
         val senCount = kv["SEN_CNT"]?.toIntOrNull() ?: 0
         val senPreview = kv["SEN_LIST"]?.trimEnd(',', ' ')?.take(120)?.ifBlank { "-" } ?: "-"
-        val camCal = kv["CAM_CAL"]?.ifBlank { "Normal (0 yeniden deneme)" } ?: "Normal"
+        val camCal = kv["CAM_CAL"]?.ifBlank { "Normal" } ?: "Normal"
 
         val alerts = mutableListOf<String>()
-        if (connDisc != null && connDisc > 0) {
-            alerts += "Anakart içi $connDisc adet B2B şerit kablo/konnektör kopukluğu veya gevşekliği algılandı!"
-        }
-        if (fpResets >= 10) {
-            alerts += "Parmak izi sensör IC'si $fpResets kez donanımsal sıfırlama yaşamış."
-        }
+        if (connDisc != null && connDisc > 0) alerts += "$connDisc iç konnektör kopuk."
+        if (fpResets >= 10) alerts += "Parmak izi IC $fpResets kez sıfırlanmış."
 
         val status = when {
             connDisc != null && connDisc > 0 -> TestStatus.FAIL
@@ -1440,21 +1528,21 @@ object RootDiagnosticsEngine {
             else -> TestStatus.PASS
         }
         val diagTitle = when (status) {
-            TestStatus.PASS -> "Konnektörler, Parmak İzi IC ve Sensörler Sağlam"
-            TestStatus.WARN -> "Sensör / Kalibrasyon Uyarısı"
-            else -> "Anakart İçi Konnektör Kopukluğu Algılandı"
+            TestStatus.PASS -> "Konnektör ve sensörler sağlam"
+            TestStatus.WARN -> "Sensör uyarısı"
+            else -> "Konnektör kopukluğu"
         }
         val diagDetail = if (alerts.isEmpty()) {
-            val connMsg = if (connTotal != null) "İç donanım konnektörleri sağlam (0 kopuk / $connTotal izlenen hat). " else ""
-            "${connMsg}Parmak izi IC ($fpVendorModel) ve $senCount donanım sensör sürücüsü normal yanıt veriyor."
+            val connMsg = if (connTotal != null) "$connTotal iç hat sağlam. " else ""
+            "${connMsg}Parmak izi $fpVendorModel, $senCount sensör sürücüsü aktif."
         } else {
             alerts.joinToString(" ")
         }
 
         val summary = buildList {
-            add("FP: $fpVendorModel")
-            if (connDisc != null) add("Kopuk hat: $connDisc")
-            if (senCount > 0) add("$senCount sensör sürücüsü")
+            add(fpVendorModel)
+            if (connDisc != null) add("Kopuk: $connDisc")
+            if (senCount > 0) add("$senCount sürücü")
         }.joinToString(", ")
 
         return RootCalibrationMechReport(
@@ -1463,8 +1551,7 @@ object RootDiagnosticsEngine {
             fingerprintResets = fpResets,
             connectorTotal = connTotal,
             connectorDisconnected = connDisc,
-            connectorState = connState,
-            hingeFoldCount = hallCount,
+            hingeFoldCount = hallClean,
             hingeFlipState = flipState,
             cameraCalSummary = camCal,
             sensorDriverCount = senCount,
@@ -1476,93 +1563,144 @@ object RootDiagnosticsEngine {
         )
     }
 
-    fun runFullAudit(existingStatus: RootStatusInfo? = null): FullRootAuditBundle {
-        val status = if (existingStatus?.isRootGranted == true && isRootReady()) {
-            existingStatus
-        } else {
-            probeRootAccess(forceReconnect = false)
-        }
-        if (!status.isRootGranted) {
-            return FullRootAuditBundle(status = status, lastUpdatedMs = System.currentTimeMillis())
-        }
-
-        val bat = auditBattery()
-        val sec = auditSecurity()
-        val stor = auditStorage()
-        val soc = auditSocThermal()
-        val modem = auditModemAndImei()
-        val parts = auditPartsAndKernelLog()
-        val power = auditPowerDrain()
-        val mem = auditMemoryAndCrashes()
-        val rf = auditRfChips()
-        val calib = auditCalibrationAndMechanics()
-
-        val imeiCount = listOfNotNull(modem.imei1, modem.imei2).size
-        val telemetry = RootQuickTelemetry(
-            batteryCycle = bat.cycleCount?.let { "$it döngü" } ?: "-",
-            batterySohPct = bat.sohPct?.let { "%$it" } ?: "-",
-            ufsWear = stor.lifeTimeA.substringBefore(" (").ifBlank { "-" },
-            securitySummary = when {
-                sec.knoxWarrantyBit.startsWith("0x1") -> "Knox 0x1"
-                sec.knoxWarrantyBit.startsWith("0x0") -> "Knox 0x0"
-                sec.bootloaderLocked.startsWith("Açık") -> "Bootloader Açık"
-                else -> "AVB ${sec.verifiedBootState.uppercase(Locale.US)}"
-            },
-            cpuPeakTempC = soc.cpuPeakC?.let { String.format(Locale.US, "%.1f C", it) } ?: "-",
-            gpuLiveMhz = soc.gpuCurMhz,
-            autoImeiCount = imeiCount
+    // 11) USB-C, PD VE SIVI ALGILAMA (YENI!)
+    fun auditUsbLiquid(): RootUsbLiquidReport {
+        val out = runCmd(
+            """
+            echo "WATER=${'$'}(cat /sys/class/sec/ccic/water 2>/dev/null)"
+            echo "CHIP=${'$'}(cat /sys/class/sec/ccic/chip_name 2>/dev/null)"
+            echo "CCPIN=${'$'}(cat /sys/class/sec/ccic/cc_pin_status 2>/dev/null)"
+            echo "OVP=${'$'}(cat /sys/class/sec/ccic/ovp_ic_shutdown 2>/dev/null)"
+            echo "DROLE=${'$'}(cat /sys/class/typec/port0/data_role 2>/dev/null)"
+            echo "PROLE=${'$'}(cat /sys/class/typec/port0/power_role 2>/dev/null)"
+            echo "PDREV=${'$'}(cat /sys/class/typec/port0/usb_power_delivery_revision 2>/dev/null)"
+            echo "UTYPE=${'$'}(cat /sys/class/power_supply/usb/type 2>/dev/null)"
+            echo "UVOLT=${'$'}(cat /sys/class/power_supply/usb/voltage_now 2>/dev/null)"
+            echo "UCURMAX=${'$'}(cat /sys/class/power_supply/usb/current_max 2>/dev/null)"
+            """.trimIndent()
         )
+        val kv = parseKeyValues(out)
+        val waterDetected = kv["WATER"] == "1"
+        val waterText = when (kv["WATER"]) {
+            "0" -> "Kuru"
+            "1" -> "Sıvı algılandı"
+            else -> "Sensör yok"
+        }
+        val dRole = Regex("\\[([^]]+)]").find(kv["DROLE"].orEmpty())?.groupValues?.getOrNull(1) ?: kv["DROLE"] ?: "-"
+        val pRole = Regex("\\[([^]]+)]").find(kv["PROLE"].orEmpty())?.groupValues?.getOrNull(1) ?: kv["PROLE"] ?: "-"
+        val pdRev = kv["PDREV"]?.takeIf { it.isNotBlank() }?.let { "USB PD $it" } ?: "-"
+        val ccPin = when (kv["CCPIN"]) {
+            "0" -> "Bağlı değil"
+            "1" -> "CC1 aktif"
+            "2" -> "CC2 aktif"
+            else -> kv["CCPIN"]?.ifBlank { "-" } ?: "-"
+        }
+        val ovpFlag = when (kv["OVP"]) {
+            "0" -> "Normal"
+            "1" -> "Kesme tetiklendi"
+            else -> "-"
+        }
+        val uVolt = normalizeMv(kv["UVOLT"]?.toLongOrNull())
+        val uCurMax = normalizeMa(kv["UCURMAX"]?.toLongOrNull())
 
-        return FullRootAuditBundle(
+        val status = when {
+            waterDetected || kv["OVP"] == "1" -> TestStatus.FAIL
+            else -> TestStatus.PASS
+        }
+        val diagTitle = if (waterDetected) "USB-C portunda sıvı algılandı" else "USB-C portu kuru ve sağlam"
+        val diagDetail = if (waterDetected) {
+            "Nem sensörü aktif, şarj etmeyin ve portu kurutun."
+        } else {
+            "Nem sensörü kuru, $pdRev destekli, OVP normal."
+        }
+
+        return RootUsbLiquidReport(
+            waterDetected = waterDetected,
+            waterStatusText = waterText,
+            ccicChip = kv["CHIP"]?.ifBlank { "-" } ?: "-",
+            pdRevision = pdRev,
+            dataRole = dRole,
+            powerRole = pRole,
+            ccPinStatus = ccPin,
+            usbType = kv["UTYPE"]?.ifBlank { "-" } ?: "-",
+            usbVoltageMv = uVolt,
+            usbMaxCurrentMa = uCurMax,
+            ovpShutdownFlag = ovpFlag,
             status = status,
-            telemetry = telemetry,
-            battery = bat,
-            security = sec,
-            storage = stor,
-            socThermal = soc,
-            modemImei = modem,
-            partsLog = parts,
-            powerDrain = power,
-            memoryCrash = mem,
-            rfChips = rf,
-            calibrationMech = calib,
-            lastUpdatedMs = System.currentTimeMillis()
+            summary = "Nem: $waterText, $pdRev",
+            diagnosisTitle = diagTitle,
+            diagnosisDetail = diagDetail
         )
     }
 
-    fun toTestResults(bundle: FullRootAuditBundle): List<TestResult> {
-        val out = mutableListOf<TestResult>()
-        bundle.battery?.let {
-            out += TestResult(category = TestCategory.BATTERY, testName = "Derin Pil Sağlığı (Root)", status = it.status, measuredValue = it.summary)
+    // 12) SISTEM BOLUMLERI, SIFRELEME, MODULLER VE HOPARLOR AMFISI (YENI!)
+    fun auditSystemSlots(): RootSystemSlotsReport {
+        val out = runCmd(
+            """
+            echo "SLOT=${'$'}(getprop ro.boot.slot_suffix)"
+            echo "CRYPTO=${'$'}(getprop ro.crypto.state)"
+            echo "CTYPE=${'$'}(getprop ro.crypto.type)"
+            echo "VERITY=${'$'}(getprop ro.boot.veritymode)"
+            for m in /data/adb/modules/*; do
+              if [ -d "${'$'}m" ]; then echo "MOD=${'$'}(basename "${'$'}m")"; fi
+            done
+            echo "AT0=${'$'}(cat /sys/class/audio/amp/temperature_overcount_0 2>/dev/null)"
+            echo "AT1=${'$'}(cat /sys/class/audio/amp/temperature_overcount_1 2>/dev/null)"
+            echo "AE0=${'$'}(cat /sys/class/audio/amp/excursion_overcount_0 2>/dev/null)"
+            echo "AE1=${'$'}(cat /sys/class/audio/amp/excursion_overcount_1 2>/dev/null)"
+            echo "AC0=${'$'}(cat /sys/class/audio/amp/curr_temperature_0 2>/dev/null)"
+            echo "AC1=${'$'}(cat /sys/class/audio/amp/curr_temperature_1 2>/dev/null)"
+            """.trimIndent()
+        )
+        val kv = mutableMapOf<String, String>()
+        val mods = mutableListOf<String>()
+        out.forEach { line ->
+            if (line.startsWith("MOD=")) {
+                line.removePrefix("MOD=").trim().takeIf { it.isNotEmpty() && it != "*" }?.let { mods += it }
+            } else {
+                val idx = line.indexOf('=')
+                if (idx > 0) kv[line.substring(0, idx).trim()] = line.substring(idx + 1).trim()
+            }
         }
-        bundle.security?.let {
-            out += TestResult(category = TestCategory.ROOT_AUDIT, testName = "Knox, Bootloader ve Orijinallik", status = it.status, measuredValue = it.summary)
+
+        val slot = kv["SLOT"]?.ifBlank { "A-only" } ?: "A-only"
+        val crypto = kv["CRYPTO"]?.ifBlank { "-" } ?: "-"
+        val cType = kv["CTYPE"]?.ifBlank { "-" } ?: "-"
+        val verity = kv["VERITY"]?.ifBlank { "-" } ?: "-"
+
+        val ampTempOver = (kv["AT0"]?.toIntOrNull() ?: 0) + (kv["AT1"]?.toIntOrNull() ?: 0)
+        val ampExcOver = (kv["AE0"]?.toIntOrNull() ?: 0) + (kv["AE1"]?.toIntOrNull() ?: 0)
+        val ac0 = kv["AC0"]?.toIntOrNull()
+        val ac1 = kv["AC1"]?.toIntOrNull()
+        val ampLive = if (ac0 != null || ac1 != null) "${ac0 ?: 0} C / ${ac1 ?: 0} C" else "-"
+
+        val issues = mutableListOf<String>()
+        if (crypto != "encrypted" && crypto != "-") issues += "Depolama şifrelemesi kapalı."
+        if (verity != "enforcing" && verity != "-") issues += "dm-verity: $verity."
+        if (ampTempOver > 0 || ampExcOver > 0) issues += "Hoparlör amfisinde aşırı yük kaydı var."
+
+        val status = if (issues.isEmpty()) TestStatus.PASS else TestStatus.WARN
+        val diagTitle = if (issues.isEmpty()) "Sistem bütünlüğü normal" else "Sistem / amfi uyarısı"
+        val diagDetail = if (issues.isEmpty()) {
+            "Slot $slot, şifreleme $crypto, dm-verity $verity, ${mods.size} root modülü kurulu."
+        } else {
+            issues.joinToString(" ")
         }
-        bundle.storage?.let {
-            out += TestResult(category = TestCategory.STORAGE, testName = "UFS / NAND Ömrü (Root)", status = it.status, measuredValue = it.summary)
-        }
-        bundle.socThermal?.let {
-            out += TestResult(category = TestCategory.STRESS, testName = "SoC ve Termal Bölgeler (Root)", status = it.status, measuredValue = it.summary)
-        }
-        bundle.modemImei?.let {
-            out += TestResult(category = TestCategory.IMEI, testName = "Otomatik IMEI ve Modem (Root)", status = it.status, measuredValue = it.summary)
-        }
-        bundle.partsLog?.let {
-            out += TestResult(category = TestCategory.ROOT_AUDIT, testName = "Panel, Kamera ve Çekirdek Logu", status = it.status, measuredValue = it.summary)
-        }
-        bundle.powerDrain?.let {
-            out += TestResult(category = TestCategory.BATTERY, testName = "Güç Akışı ve İç Direnç (Root)", status = it.status, measuredValue = it.summary)
-        }
-        bundle.memoryCrash?.let {
-            out += TestResult(category = TestCategory.ROOT_AUDIT, testName = "LPDDR, PSI ve Kernel Panic", status = it.status, measuredValue = it.summary)
-        }
-        bundle.rfChips?.let {
-            out += TestResult(category = TestCategory.CONNECTIVITY, testName = "RF Çip Teşhisi (Root)", status = it.status, measuredValue = it.summary)
-        }
-        bundle.calibrationMech?.let {
-            out += TestResult(category = TestCategory.ROOT_AUDIT, testName = "Parmak İzi IC ve İç Konnektörler", status = it.status, measuredValue = it.summary)
-        }
-        return out
+
+        return RootSystemSlotsReport(
+            activeSlot = slot,
+            cryptoState = crypto,
+            cryptoType = cType,
+            verityMode = verity,
+            installedModules = mods,
+            ampTempOverCount = ampTempOver,
+            ampExcursionOverCount = ampExcOver,
+            ampLiveTemp = ampLive,
+            status = status,
+            summary = "Slot $slot, $crypto, ${mods.size} modül",
+            diagnosisTitle = diagTitle,
+            diagnosisDetail = diagDetail
+        )
     }
 
     // --- Yardimci ayristiricilar ---
@@ -1630,18 +1768,8 @@ object RootDiagnosticsEngine {
         return when (val code = parseHexOrInt(raw)) {
             null -> "-"
             in 1..10 -> "%${(code - 1) * 10}-${code * 10}"
-            11 -> ">%100 (Aşıldı)"
+            11 -> ">%100"
             else -> "0x${code.toString(16)}"
-        }
-    }
-
-    private fun decodeUfsLifeTimeDetailed(raw: String?): String {
-        return when (val code = parseHexOrInt(raw)) {
-            null -> "Okunamadı"
-            0 -> "Tanımlı değil (0x00)"
-            in 1..10 -> "%${(code - 1) * 10}-${code * 10} kullanıldı (0x${code.toString(16).padStart(2, '0')})"
-            11 -> "Ömür sınırı aşıldı (0x0b)"
-            else -> "Kod: 0x${code.toString(16)}"
         }
     }
 
@@ -1664,7 +1792,7 @@ object RootDiagnosticsEngine {
     private fun parsePsiAvg(raw: String): String {
         val avg10 = Regex("avg10=([0-9.]+)").find(raw)?.groupValues?.getOrNull(1)
         val avg60 = Regex("avg60=([0-9.]+)").find(raw)?.groupValues?.getOrNull(1)
-        return if (avg10 != null && avg60 != null) "%$avg10 (10s) / %$avg60 (60s)" else "-"
+        return if (avg10 != null && avg60 != null) "%$avg10 / %$avg60" else "-"
     }
 
     private fun formatPanelDate(raw: String): String {

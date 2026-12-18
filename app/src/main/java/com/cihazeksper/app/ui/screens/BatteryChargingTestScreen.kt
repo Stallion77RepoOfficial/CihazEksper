@@ -213,10 +213,6 @@ fun BatteryChargingTestScreen(
                     )
                 )
             )
-            if (onNextInFlow != null) {
-                delay(1000L)
-                onNextInFlow()
-            }
         }
     }
 
@@ -314,7 +310,7 @@ fun BatteryChargingTestScreen(
 
             if (rootBattery != null) {
                 FlatCard(borderColor = AccentGreen.copy(alpha = 0.6f)) {
-                    SectionLabel("Root Pil Telemetrisi (libsu)")
+                    SectionLabel("Root Pil Telemetrisi")
                     rootBattery.cycleCount?.let { KeyValueRow("Şarj Döngüsü", "$it döngü", AccentGreen, mono = true) }
                     rootBattery.sohPct?.let { KeyValueRow("Gerçek Kapasite (SOH)", "%$it", AccentGreen, mono = true) }
                     if (rootBattery.fullCapacityMah != null && rootBattery.designCapacityMah != null) {
@@ -366,18 +362,27 @@ fun BatteryChargingTestScreen(
                                 category = TestCategory.BATTERY,
                                 testName = "Batarya ve Şarj Soketi",
                                 status = TestStatus.FAIL,
-                                measuredValue = String.format(Locale.US, "Soket doğrulanamadı (%.1f C, %d mV)", state.tempC, state.voltageMv)
+                                measuredValue = String.format(Locale.US, "Soket doğrulanamadı, %.1f C, %d mV", state.tempC, state.voltageMv)
                             )
                         )
-                        if (onNextInFlow != null) onNextInFlow() else onBack()
                     },
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, CardBorder),
                     modifier = Modifier.fillMaxWidth().height(44.dp)
                 ) {
-                    Text("Soket Algılanmıyor (Kaldı)", color = AccentAmber, fontSize = 13.sp)
+                    Text("Soket Algılanmıyor", color = AccentAmber, fontSize = 13.sp)
                 }
-            } else if (onNextInFlow == null) {
+            }
+            if (onNextInFlow != null) {
+                OutlinedButton(
+                    onClick = onNextInFlow,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CardBorder),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Text("Sonraki Test: Ses ve Titreşim", color = TextPrimary, fontSize = 13.sp)
+                }
+            } else if (step == SocketStep.COMPLETED) {
                 Button(
                     onClick = onBack,
                     colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),

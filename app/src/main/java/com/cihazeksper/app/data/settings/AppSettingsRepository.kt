@@ -4,14 +4,14 @@ import android.content.Context
 
 enum class OperationMode(val label: String, val shortLabel: String, val description: String) {
     STANDARD(
-        label = "Standart (Root'suz)",
+        label = "Standart",
         shortLabel = "Standart",
-        description = "Tüm Android cihazlarda ek yetki gerektirmeden çalışır."
+        description = "Ek yetki gerektirmeyen donanım testleri."
     ),
     ROOT_LIBSU(
-        label = "Gelişmiş Servis (Root / libsu)",
-        shortLabel = "Root (libsu)",
-        description = "Salt-okunur libsu kabuğu ile pil döngüsü, SOH %, UFS ömrü, Knox, termal bölgeler ve oto IMEI okur."
+        label = "Gelişmiş Servis",
+        shortLabel = "Root",
+        description = "Salt-okunur libsu ile pil döngüsü, UFS ömrü, Knox, USB-C nem ve oto IMEI."
     )
 }
 

@@ -210,10 +210,6 @@ fun SensorTestScreen(
         if (allVerified && !allFinishedSent) {
             allFinishedSent = true
             commitResults()
-            if (onNextInFlow != null) {
-                delay(1000L)
-                onNextInFlow()
-            }
         }
     }
 
@@ -227,7 +223,7 @@ fun SensorTestScreen(
         ) {
             DiagnosticTopBar(
                 title = "Sensörler",
-                subtitle = "$verifiedCount / $availableCount doğrulandı (Cihazda $totalDeviceSensors sensör)",
+                subtitle = "$verifiedCount / $availableCount doğrulandı",
                 onBack = onBack
             )
 
@@ -285,19 +281,28 @@ fun SensorTestScreen(
                             allFinishedSent = true
                             commitResults()
                         }
-                        if (onNextInFlow != null) onNextInFlow() else onBack()
                     },
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, CardBorder),
                     modifier = Modifier.fillMaxWidth().height(44.dp)
                 ) {
                     Text(
-                        "Kalanları Kaldı İşaretle ve Devam Et ($verifiedCount/$availableCount)",
+                        "Kalanları Kaldı İşaretle ($verifiedCount/$availableCount)",
                         color = AccentAmber,
                         fontSize = 12.5.sp
                     )
                 }
-            } else if (onNextInFlow == null) {
+            }
+            if (onNextInFlow != null) {
+                OutlinedButton(
+                    onClick = onNextInFlow,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CardBorder),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Text("Sonraki Test: CPU / GPU / RAM", color = TextPrimary, fontSize = 13.sp)
+                }
+            } else if (allVerified) {
                 Button(
                     onClick = onBack,
                     colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),

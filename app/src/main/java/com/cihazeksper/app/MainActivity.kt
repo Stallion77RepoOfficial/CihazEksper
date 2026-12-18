@@ -57,7 +57,6 @@ class MainActivity : ComponentActivity() {
                         onResetSession = viewModel::resetSession,
                         onOpenSettings = { viewModel.navigateTo(AppRoute.SETTINGS) },
                         onOpenRootSection = { sec -> viewModel.openRootDiagnostics(sec) },
-                        onRunFullRootAudit = viewModel::runFullRootAudit,
                         onOpenHardwareInventory = { viewModel.navigateTo(AppRoute.HARDWARE_INVENTORY) },
                         onOpenScreenTest = { viewModel.navigateTo(AppRoute.SCREEN_TEST) },
                         onOpenBatteryTest = { viewModel.navigateTo(AppRoute.BATTERY_TEST) },
@@ -196,10 +195,10 @@ class MainActivity : ComponentActivity() {
                     )
 
                     AppRoute.ROOT_DIAGNOSTICS -> RootDiagnosticsScreen(
+                        section = state.rootInitialSection,
                         bundle = state.rootAudit,
-                        initialSection = state.rootInitialSection,
                         isRunning = state.isRootBusy,
-                        onRunFullAudit = viewModel::runFullRootAudit,
+                        onRunSection = viewModel::runSingleRootSection,
                         onProbeRoot = { viewModel.probeRootAndTelemetry(forceReconnect = true) },
                         onBack = viewModel::goHome
                     )

@@ -224,17 +224,13 @@ fun BiometricCameraKeysScreen(
                 object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
                         bioStatus = TestStatus.PASS.name
-                        val types = buildList {
-                            if (bioCap.hasFingerprint) add("Parmak İzi")
-                            if (bioCap.hasFace) add("Yüz Tanıma")
-                        }.joinToString(", ")
-                        bioNote = "Doğrulandı ($types)"
+                        bioNote = ""
                         onResultRecorded(
                             TestResult(
                                 category = TestCategory.BIOMETRIC,
                                 testName = "Biyometrik Sensör",
                                 status = TestStatus.PASS,
-                                measuredValue = bioNote
+                                measuredValue = "Biyometrik doğrulama başarılı"
                             )
                         )
                     }
@@ -335,7 +331,7 @@ fun BiometricCameraKeysScreen(
         ) {
             DiagnosticTopBar(
                 title = "Biyometrik, Kamera ve Tuşlar",
-                subtitle = "Parmak izi, yüz tanıma, Camera2 flaş ve fiziksel ses tuşları",
+                subtitle = "Parmak izi, yüz tanıma, kamera ve ses tuşları",
                 onBack = onBack
             )
 
@@ -352,9 +348,32 @@ fun BiometricCameraKeysScreen(
                         color = if (!bioCap.hasFingerprint && !bioCap.hasFace) TextMuted else statusColorClean(bioSt)
                     )
                 }
-                KeyValueRow("Parmak İzi", if (bioCap.hasFingerprint) "Var" else "Yok", if (bioCap.hasFingerprint) AccentGreen else TextMuted)
-                KeyValueRow("Yüz Tanıma", if (bioCap.hasFace) "Var" else "Yok", if (bioCap.hasFace) AccentGreen else TextMuted)
-                KeyValueRow("Sistem Durumu", bioCap.enrollLabel, TextMuted)
+                val fpLabel = when {
+                    !bioCap.hasFingerprint -> "Yok"
+                    bioSt == TestStatus.PASS -> "Geçti"
+                    bioSt == TestStatus.FAIL -> "Kaldı"
+                    bioSt == TestStatus.WARN -> "Uyarı"
+                    else -> "Bekliyor"
+                }
+                val fpColor = when {
+                    !bioCap.hasFingerprint -> TextMuted
+                    bioSt != TestStatus.PENDING -> statusColorClean(bioSt)
+                    else -> TextMuted
+                }
+                val faceLabel = when {
+                    !bioCap.hasFace -> "Yok"
+                    bioSt == TestStatus.PASS -> "Geçti"
+                    bioSt == TestStatus.FAIL -> "Kaldı"
+                    bioSt == TestStatus.WARN -> "Uyarı"
+                    else -> "Bekliyor"
+                }
+                val faceColor = when {
+                    !bioCap.hasFace -> TextMuted
+                    bioSt != TestStatus.PENDING -> statusColorClean(bioSt)
+                    else -> TextMuted
+                }
+                KeyValueRow("Parmak İzi", fpLabel, fpColor)
+                KeyValueRow("Yüz Tanıma", faceLabel, faceColor)
                 if (bioNote.isNotBlank()) {
                     Text(bioNote, color = statusColorClean(bioSt), fontSize = 12.sp)
                 }
@@ -365,7 +384,7 @@ fun BiometricCameraKeysScreen(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.fillMaxWidth().height(42.dp)
                 ) {
-                    Text("Biyometrik Doğrulamayı Başlat", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Doğrulamayı Başlat", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
             }
 
@@ -455,7 +474,7 @@ fun BiometricCameraKeysScreen(
                     border = BorderStroke(1.dp, CardBorder),
                     modifier = Modifier.fillMaxWidth().height(44.dp)
                 ) {
-                    Text("Sonraki Test: Bağlantı, Konum ve IMEI", color = TextPrimary, fontSize = 13.sp)
+                    Text("Sonraki Test: Bağlantılar", color = TextPrimary, fontSize = 13.sp)
                 }
             }
         }

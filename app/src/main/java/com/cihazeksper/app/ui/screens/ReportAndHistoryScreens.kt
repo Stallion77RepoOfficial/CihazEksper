@@ -360,7 +360,7 @@ fun ReportSummaryScreen(
                                     val digits = raw.filter { it.isDigit() }
                                     if (digits.length <= 6) customPriceInput = digits
                                 },
-                                label = { Text("Temiz 2. El Piyasa Fiyatı (TL, isteğe bağlı)", color = TextMuted, fontSize = 11.5.sp) },
+                                label = { Text("Temiz 2. El Piyasa Fiyatı, TL", color = TextMuted, fontSize = 11.5.sp) },
                                 placeholder = {
                                     Text(
                                         "Otomatik: ${valuation.baseReferenceTry}",
@@ -395,7 +395,7 @@ fun ReportSummaryScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            "${mod.category.displayName} (Ağırlık %${mod.weight})",
+                                            "${mod.category.displayName} · %${mod.weight}",
                                             color = TextPrimary,
                                             fontSize = 12.5.sp
                                         )
@@ -424,7 +424,7 @@ fun ReportSummaryScreen(
                     OutlinedTextField(
                         value = notes,
                         onValueChange = { if (it.length <= 240) onNotesChanged(it) },
-                        label = { Text("Ekspertiz Notu (isteğe bağlı)", color = TextMuted, fontSize = 12.sp) },
+                        label = { Text("Ekspertiz Notu", color = TextMuted, fontSize = 12.sp) },
                         placeholder = { Text("Kasa durumu, pil değişimi, ekran koruyucu vb.", color = TextMuted.copy(alpha = 0.6f), fontSize = 12.sp) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(

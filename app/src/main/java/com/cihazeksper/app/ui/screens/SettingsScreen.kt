@@ -45,10 +45,10 @@ fun SettingsScreen(
     val versionSummary = remember(context) {
         runCatching {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
-            val vName = info.versionName ?: "0.3.5"
+            val vName = info.versionName ?: "0.3.7"
             val vCode = PackageInfoCompat.getLongVersionCode(info)
-            "v$vName (Kod $vCode)"
-        }.getOrDefault("v0.3.5 (Kod 7)")
+            "v$vName, Kod $vCode"
+        }.getOrDefault("v0.3.7, Kod 9")
     }
 
     Scaffold(containerColor = NavyBg) { padding ->
@@ -157,23 +157,23 @@ fun SettingsScreen(
             // 2) Karsilastirma Ayarlari
             SectionLabel("Karşılaştırma Ayarları")
             FlatCard {
-                SettingSwitchRow(
-                    title = "Varsayılan olarak yalnızca farkları göster",
-                    subtitle = "Karşılaştırma açıldığında sadece farklı çıkan testleri listeler",
-                    checked = settings.compareDefaultDiffOnly,
-                    onCheckedChange = {
-                        onUpdateSettings(settings.copy(compareDefaultDiffOnly = it))
-                    }
-                )
-                HorizontalDivider(color = CardBorder)
-                SettingSwitchRow(
-                    title = "Tahmini değer (TL) farkını vurgula",
-                    subtitle = "İki rapor arasındaki tahmini piyasa değeri farkını öne çıkarır",
-                    checked = settings.compareShowPriceDelta,
-                    onCheckedChange = {
-                        onUpdateSettings(settings.copy(compareShowPriceDelta = it))
-                    }
-                )
+                    SettingSwitchRow(
+                        title = "Yalnızca farkları göster",
+                        subtitle = "Karşılaştırmada sadece farklı testleri listeler",
+                        checked = settings.compareDefaultDiffOnly,
+                        onCheckedChange = {
+                            onUpdateSettings(settings.copy(compareDefaultDiffOnly = it))
+                        }
+                    )
+                    HorizontalDivider(color = CardBorder)
+                    SettingSwitchRow(
+                        title = "Değer farkını vurgula",
+                        subtitle = "İki rapor arasındaki TL farkını gösterir",
+                        checked = settings.compareShowPriceDelta,
+                        onCheckedChange = {
+                            onUpdateSettings(settings.copy(compareShowPriceDelta = it))
+                        }
+                    )
             }
 
             // 3) Donanim Test Ayarlari
@@ -207,19 +207,19 @@ fun SettingsScreen(
             SectionLabel("Rapor ve Değerleme")
             FlatCard {
                 SettingSwitchRow(
-                    title = "Parça bazlı değer tahminini göster",
-                    subtitle = "Rapor ekranında tahmini TL aralığı ve parça kesintilerini hesaplar",
+                    title = "Parça değer tahminini göster",
+                    subtitle = "Rapor ekranında tahmini TL aralığı hesaplar",
                     checked = settings.reportIncludeValuation,
                     onCheckedChange = {
                         onUpdateSettings(settings.copy(reportIncludeValuation = it))
                     }
                 )
                 HorizontalDivider(color = CardBorder)
-                Text("Teknisyen / Servis İmzası (isteğe bağlı)", color = TextMuted, fontSize = 12.sp)
+                Text("Teknisyen / Servis İmzası", color = TextMuted, fontSize = 12.sp)
                 OutlinedTextField(
                     value = settings.technicianTag,
                     onValueChange = { if (it.length <= 40) onUpdateSettings(settings.copy(technicianTag = it)) },
-                    placeholder = { Text("Örn. Teknik Servis / Ad Soyad", color = TextMuted, fontSize = 12.5.sp) },
+                    placeholder = { Text("Ad Soyad veya Servis", color = TextMuted, fontSize = 12.5.sp) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = TextPrimary,
@@ -238,14 +238,14 @@ fun SettingsScreen(
                 KeyValueRow("Sürüm", versionSummary, AccentBlue, mono = true)
                 KeyValueRow("Paket Kimliği", context.packageName, TextMuted, mono = true)
                 KeyValueRow(
-                    "Aktif Çalışma Modu",
-                    if (settings.isRootMode && rootStatus.isRootGranted) "Root / libsu (Aktif)"
+                    "Çalışma Modu",
+                    if (settings.isRootMode && rootStatus.isRootGranted) "Root Aktif"
                     else settings.operationMode.shortLabel,
                     if (settings.isRootMode && rootStatus.isRootGranted) AccentGreen else TextPrimary
                 )
                 HorizontalDivider(color = CardBorder)
                 Text(
-                    text = "Tüm donanım testleri ve salt-okunur root sorguları cihaz içinde çevrimdışı işlenir; dış sunucuya veri gönderilmez.",
+                    text = "Tüm ölçümler cihaz içinde çevrimdışı işlenir.",
                     color = TextMuted,
                     fontSize = 11.5.sp
                 )

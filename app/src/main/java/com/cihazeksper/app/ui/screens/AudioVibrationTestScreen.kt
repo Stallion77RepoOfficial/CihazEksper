@@ -277,13 +277,6 @@ fun AudioVibrationTestScreen(
         }
     }
 
-    LaunchedEffect(micStatus, speakerStatus, vibrationStatus) {
-        if (micStatus == TestStatus.PASS && speakerStatus == TestStatus.PASS && vibrationStatus == TestStatus.PASS && onNextInFlow != null) {
-            delay(900L)
-            onNextInFlow()
-        }
-    }
-
     val hsSt = TestStatus.valueOf(headsetStatus)
 
     Scaffold(containerColor = NavyBg) { padding ->

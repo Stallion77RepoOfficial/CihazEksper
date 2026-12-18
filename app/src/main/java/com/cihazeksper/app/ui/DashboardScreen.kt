@@ -47,7 +47,6 @@ fun DashboardScreen(
     onResetSession: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenRootSection: (RootSection) -> Unit,
-    onRunFullRootAudit: () -> Unit,
     onOpenHardwareInventory: () -> Unit,
     onOpenScreenTest: () -> Unit,
     onOpenBatteryTest: () -> Unit,
@@ -214,8 +213,8 @@ fun DashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (isRootBusy) "libsu bağlantısı kuruluyor..."
-                                else "Root yetkisi bekleniyor (Ayarlar'dan denetleyin)",
+                                text = if (isRootBusy) "Root bağlantısı kuruluyor..."
+                                else "Root yetkisi bekleniyor",
                                 color = AccentAmber,
                                 fontSize = 11.5.sp,
                                 modifier = Modifier.weight(1f)
@@ -267,7 +266,7 @@ fun DashboardScreen(
                 ) {
                     Text("Tüm Testleri Başlat", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 }
-                if (completedTestCount > 0) {
+                if (completedTestCount > 0 || rootAudit.hasAnyResult) {
                     OutlinedButton(
                         onClick = onResetSession,
                         shape = RoundedCornerShape(10.dp),
@@ -279,33 +278,15 @@ fun DashboardScreen(
                 }
             }
 
-            // Sadece Root (libsu) modu acikken ana menuye eklenen Derin Servis modulleri
+            // Root modu acikken 12 bagimsiz derin servis modulu
             if (isRootMode) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SectionLabel("Derin Servis Testleri (Root / libsu)")
-                    TextButton(
-                        onClick = onRunFullRootAudit,
-                        enabled = !isRootBusy,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                    ) {
-                        Text(
-                            if (isRootBusy) "Taranıyor..." else "Tümünü Tara",
-                            color = AccentGreen,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
+                SectionLabel("Derin Servis Testleri")
 
                 val t = rootAudit.telemetry
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ModuleTile(
-                        title = "Pil Döngüsü ve SOH",
-                        subtitle = if (rootGranted && t.batterySohPct != "-") "${t.batteryCycle}, SOH ${t.batterySohPct}" else "Döngü, gerçek kapasite, IC",
+                        title = "Pil Döngüsü ve Ömür",
+                        subtitle = if (rootGranted && t.batterySohPct != "-") "${t.batteryCycle}, SOH ${t.batterySohPct}" else "Döngü, SOH, ömür geçmişi",
                         icon = Icons.Default.BatterySaver,
                         iconTint = AccentGreen,
                         status = rootAudit.battery?.status,
@@ -326,7 +307,7 @@ fun DashboardScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ModuleTile(
                         title = "UFS / NAND Ömrü",
-                        subtitle = if (rootGranted && t.ufsWear != "-") "Aşınma ${t.ufsWear}, EOL" else "Çip aşınma, EOL, I/O hata",
+                        subtitle = if (rootGranted && t.ufsWear != "-") "Aşınma ${t.ufsWear}" else "Çip aşınma, EOL, I/O",
                         icon = Icons.Default.Memory,
                         iconTint = AccentGreen,
                         status = rootAudit.storage?.status,
@@ -334,8 +315,8 @@ fun DashboardScreen(
                         onClick = { onOpenRootSection(RootSection.STORAGE) }
                     )
                     ModuleTile(
-                        title = "SoC ve Termal Zone",
-                        subtitle = if (rootGranted && t.cpuPeakTempC != "-") "CPU ${t.cpuPeakTempC}, GPU ${t.gpuLiveMhz}" else "Termal bölgeler, MHz, GPU",
+                        title = "SoC ve Termal Bölgeler",
+                        subtitle = if (rootGranted && t.cpuPeakTempC != "-") "CPU ${t.cpuPeakTempC}, GPU ${t.gpuLiveMhz}" else "Termal sensörler, MHz, kısma",
                         icon = Icons.Default.Thermostat,
                         iconTint = AccentGreen,
                         status = rootAudit.socThermal?.status,
@@ -346,8 +327,8 @@ fun DashboardScreen(
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ModuleTile(
-                        title = "Oto IMEI 1/2 ve Modem",
-                        subtitle = if (rootGranted && t.autoImeiCount > 0) "${t.autoImeiCount} IMEI okundu, baz bant" else "Otomatik IMEI, 5G/LTE, EFS",
+                        title = "IMEI 1/2 ve Modem",
+                        subtitle = "Otomatik IMEI, 5G/LTE, EFS",
                         icon = Icons.Default.SimCard,
                         iconTint = AccentGreen,
                         status = rootAudit.modemImei?.status,
@@ -355,8 +336,8 @@ fun DashboardScreen(
                         onClick = { onOpenRootSection(RootSection.MODEM_IMEI) }
                     )
                     ModuleTile(
-                        title = "Parça Kimliği ve Log",
-                        subtitle = if (rootAudit.partsLog != null) "Hata: ${rootAudit.partsLog.kernelErrorCount}, panel/kamera" else "Panel ID, kamera, dmesg",
+                        title = "Panel, Kamera ve Log",
+                        subtitle = "Panel ID, sensörler, dmesg",
                         icon = Icons.Default.DeveloperBoard,
                         iconTint = AccentGreen,
                         status = rootAudit.partsLog?.status,
@@ -368,7 +349,7 @@ fun DashboardScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ModuleTile(
                         title = "Güç ve Wakelock",
-                        subtitle = if (rootAudit.powerDrain?.voltageSagMv != null) "Düşüm ${rootAudit.powerDrain.voltageSagMv} mV, SIOP" else "Akım, iç direnç, boşta akış",
+                        subtitle = "Akım, voltaj düşümü, Doze",
                         icon = Icons.Default.Bolt,
                         iconTint = AccentGreen,
                         status = rootAudit.powerDrain?.status,
@@ -377,7 +358,7 @@ fun DashboardScreen(
                     )
                     ModuleTile(
                         title = "LPDDR ve Panic Log",
-                        subtitle = if (rootAudit.memoryCrash != null) "Panic: ${rootAudit.memoryCrash.pstorePanicCount}, PSI" else "DRAM çip, PSI, pstore",
+                        subtitle = "DRAM, Linux PSI, pstore",
                         icon = Icons.Default.SdStorage,
                         iconTint = AccentGreen,
                         status = rootAudit.memoryCrash?.status,
@@ -388,8 +369,8 @@ fun DashboardScreen(
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ModuleTile(
-                        title = "RF Çip Teşhisi",
-                        subtitle = if (rootAudit.rfChips != null) rootAudit.rfChips.wifiLinkDetail else "Wi-Fi 6E/7, BT, NFC, GNSS",
+                        title = "RF Çipler",
+                        subtitle = "Wi-Fi 6E/7, BT, NFC, GNSS",
                         icon = Icons.Default.Router,
                         iconTint = AccentGreen,
                         status = rootAudit.rfChips?.status,
@@ -398,12 +379,33 @@ fun DashboardScreen(
                     )
                     ModuleTile(
                         title = "Konnektör ve Mekanik",
-                        subtitle = if (rootAudit.calibrationMech?.connectorDisconnected != null) "Kopuk hat: ${rootAudit.calibrationMech.connectorDisconnected}, FP IC" else "B2B kablo, parmak izi, menteşe",
+                        subtitle = "İç hatlar, parmak izi, menteşe",
                         icon = Icons.Default.Build,
                         iconTint = AccentGreen,
                         status = rootAudit.calibrationMech?.status,
                         modifier = Modifier.weight(1f),
                         onClick = { onOpenRootSection(RootSection.CALIBRATION_MECH) }
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModuleTile(
+                        title = "USB-C ve Sıvı Algılama",
+                        subtitle = "Nem sensörü, PD 3.0, CC pin",
+                        icon = Icons.Default.Usb,
+                        iconTint = AccentGreen,
+                        status = rootAudit.usbLiquid?.status,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenRootSection(RootSection.USB_LIQUID) }
+                    )
+                    ModuleTile(
+                        title = "Sistem ve Modüller",
+                        subtitle = "A/B slot, şifreleme, amfi",
+                        icon = Icons.Default.Extension,
+                        iconTint = AccentGreen,
+                        status = rootAudit.systemSlots?.status,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenRootSection(RootSection.SYSTEM_SLOTS) }
                     )
                 }
             }
