@@ -347,7 +347,7 @@ fun DashboardScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ModuleTile(
                         title = "Oto IMEI 1/2 ve Modem",
-                        subtitle = if (rootGranted && t.autoImeiCount > 0) "${t.autoImeiCount} IMEI okundu, baz bant" else "Otomatik IMEI, baz bant, EFS",
+                        subtitle = if (rootGranted && t.autoImeiCount > 0) "${t.autoImeiCount} IMEI okundu, baz bant" else "Otomatik IMEI, 5G/LTE, EFS",
                         icon = Icons.Default.SimCard,
                         iconTint = AccentGreen,
                         status = rootAudit.modemImei?.status,
@@ -362,6 +362,48 @@ fun DashboardScreen(
                         status = rootAudit.partsLog?.status,
                         modifier = Modifier.weight(1f),
                         onClick = { onOpenRootSection(RootSection.PARTS_LOG) }
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModuleTile(
+                        title = "Güç ve Wakelock",
+                        subtitle = if (rootAudit.powerDrain?.voltageSagMv != null) "Düşüm ${rootAudit.powerDrain.voltageSagMv} mV, SIOP" else "Akım, iç direnç, boşta akış",
+                        icon = Icons.Default.Bolt,
+                        iconTint = AccentGreen,
+                        status = rootAudit.powerDrain?.status,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenRootSection(RootSection.POWER_DRAIN) }
+                    )
+                    ModuleTile(
+                        title = "LPDDR ve Panic Log",
+                        subtitle = if (rootAudit.memoryCrash != null) "Panic: ${rootAudit.memoryCrash.pstorePanicCount}, PSI" else "DRAM çip, PSI, pstore",
+                        icon = Icons.Default.SdStorage,
+                        iconTint = AccentGreen,
+                        status = rootAudit.memoryCrash?.status,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenRootSection(RootSection.MEMORY_CRASH) }
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModuleTile(
+                        title = "RF Çip Teşhisi",
+                        subtitle = if (rootAudit.rfChips != null) rootAudit.rfChips.wifiLinkDetail else "Wi-Fi 6E/7, BT, NFC, GNSS",
+                        icon = Icons.Default.Router,
+                        iconTint = AccentGreen,
+                        status = rootAudit.rfChips?.status,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenRootSection(RootSection.RF_CHIPS) }
+                    )
+                    ModuleTile(
+                        title = "Konnektör ve Mekanik",
+                        subtitle = if (rootAudit.calibrationMech?.connectorDisconnected != null) "Kopuk hat: ${rootAudit.calibrationMech.connectorDisconnected}, FP IC" else "B2B kablo, parmak izi, menteşe",
+                        icon = Icons.Default.Build,
+                        iconTint = AccentGreen,
+                        status = rootAudit.calibrationMech?.status,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenRootSection(RootSection.CALIBRATION_MECH) }
                     )
                 }
             }
@@ -435,10 +477,10 @@ fun DashboardScreen(
                     onClick = onOpenBiometricCameraTest
                 )
                 ModuleTile(
-                    title = "Bağlantı ve IMEI",
-                    subtitle = if (rootGranted) "Oto IMEI 1/2, Wi-Fi, NFC, GPS" else "Wi-Fi, NFC, GPS, Luhn",
+                    title = "Bağlantılar",
+                    subtitle = "Wi-Fi, Bluetooth, NFC, GPS",
                     icon = Icons.Default.Wifi,
-                    status = combinedStatus(TestCategory.CONNECTIVITY, TestCategory.IMEI),
+                    status = categoryStatuses[TestCategory.CONNECTIVITY],
                     modifier = Modifier.weight(1f),
                     onClick = onOpenConnectivityImeiTest
                 )

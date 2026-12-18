@@ -45,7 +45,6 @@ fun RootDiagnosticsScreen(
     val activeSection = remember(activeSectionName) { RootSection.valueOf(activeSectionName) }
     var notice by remember { mutableStateOf<String?>(null) }
 
-    // Ilk acilista root aktif ama henuz tarama yapilmadiysa otomatik tara
     LaunchedEffect(bundle.status.isRootGranted, bundle.lastUpdatedMs) {
         if (bundle.status.isRootGranted && bundle.lastUpdatedMs == 0L && !isRunning) {
             onRunFullAudit()
@@ -107,7 +106,6 @@ fun RootDiagnosticsScreen(
                 return@Column
             }
 
-            // Tum 6 taramayi tek tikla yenile ve rapora yaz
             Button(
                 onClick = onRunFullAudit,
                 enabled = !isRunning,
@@ -118,13 +116,13 @@ fun RootDiagnosticsScreen(
                 if (isRunning) {
                     CircularProgressIndicator(color = NavyBg, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Derin Donanım Taranıyor...", color = NavyBg, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                    Text("10 Derin Modül Taranıyor...", color = NavyBg, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                 } else {
-                    Text("Tüm 6 Derin Taramayı Çalıştır ve Rapora Ekle", color = NavyBg, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                    Text("Tüm 10 Derin Taramayı Çalıştır ve Rapora Ekle", color = NavyBg, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                 }
             }
 
-            // 6 Bolum Sekmesi
+            // 10 Bolum Sekmesi
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -140,6 +138,10 @@ fun RootDiagnosticsScreen(
                         RootSection.SOC_THERMAL -> bundle.socThermal?.status
                         RootSection.MODEM_IMEI -> bundle.modemImei?.status
                         RootSection.PARTS_LOG -> bundle.partsLog?.status
+                        RootSection.POWER_DRAIN -> bundle.powerDrain?.status
+                        RootSection.MEMORY_CRASH -> bundle.memoryCrash?.status
+                        RootSection.RF_CHIPS -> bundle.rfChips?.status
+                        RootSection.CALIBRATION_MECH -> bundle.calibrationMech?.status
                     }
                     Surface(
                         onClick = { activeSectionName = sec.name },
@@ -159,13 +161,12 @@ fun RootDiagnosticsScreen(
                             color = if (selected) Color.White else TextPrimary,
                             fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
                         )
                     }
                 }
             }
 
-            // Aktif Bolum Icerigi
             when (activeSection) {
                 RootSection.BATTERY -> BatteryRootCard(bundle.battery)
                 RootSection.SECURITY -> SecurityRootCard(bundle.security)
@@ -187,7 +188,30 @@ fun RootDiagnosticsScreen(
                     }
                 )
                 RootSection.PARTS_LOG -> PartsLogRootCard(bundle.partsLog)
+                RootSection.POWER_DRAIN -> PowerDrainRootCard(bundle.powerDrain)
+                RootSection.MEMORY_CRASH -> MemoryCrashRootCard(bundle.memoryCrash)
+                RootSection.RF_CHIPS -> RfChipsRootCard(bundle.rfChips)
+                RootSection.CALIBRATION_MECH -> CalibrationMechRootCard(bundle.calibrationMech)
             }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosisBanner(status: TestStatus, title: String, detail: String) {
+    val accent = statusColorClean(status)
+    Surface(
+        color = accent.copy(alpha = 0.11f),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(title, color = accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(detail, color = TextPrimary.copy(alpha = 0.9f), fontSize = 11.5.sp)
         }
     }
 }
@@ -195,17 +219,15 @@ fun RootDiagnosticsScreen(
 @Composable
 private fun BatteryRootCard(report: RootBatteryReport?) {
     if (report == null) {
-        PendingAuditCard("Pil Döngüsü ve Gerçek SOH")
+        PendingAuditCard("Pil Döngüsü, SOH ve Ömür")
         return
     }
     FlatCard(borderColor = statusColorClean(report.status)) {
-        AuditCardHeader("Pil Döngüsü ve Gerçek SOH", report.status)
-        KeyValueRow("Özet", report.summary, statusColorClean(report.status))
+        AuditCardHeader("Pil Döngüsü, SOH ve Ömür", report.status)
+        DiagnosisBanner(report.status, report.diagnosisTitle, report.diagnosisDetail)
         HorizontalDivider(color = CardBorder)
         KeyValueRow("Şarj Döngüsü", report.cycleCount?.let { "$it döngü" } ?: "Okunamadı", mono = true)
-        report.subCycleCount?.let {
-            KeyValueRow("Alt Hücre Döngüsü", "$it döngü", mono = true)
-        }
+        report.subCycleCount?.let { KeyValueRow("Alt Hücre Döngüsü", "$it döngü", mono = true) }
         KeyValueRow(
             "Gerçek Kapasite (SOH)",
             report.sohPct?.let { "%$it" } ?: "Okunamadı",
@@ -219,62 +241,57 @@ private fun BatteryRootCard(report: RootBatteryReport?) {
         )
         report.mainAsocPct?.let { KeyValueRow("Ana Hücre ASOC", "%$it", mono = true) }
         report.subAsocPct?.let { KeyValueRow("Alt Hücre ASOC", "%$it", mono = true) }
-        if (report.fullCapacityMah != null || report.designCapacityMah != null) {
-            KeyValueRow(
-                "Dolu / Tasarım Kapasitesi",
-                "${report.fullCapacityMah ?: "-"} / ${report.designCapacityMah ?: "-"} mAh",
-                mono = true
-            )
+        if (report.cisdCapNomMah != null && report.designCapacityMah != null) {
+            KeyValueRow("Gerçek Nominal / Tasarım", "${report.cisdCapNomMah} / ${report.designCapacityMah} mAh", mono = true)
+        } else if (report.fullCapacityMah != null || report.designCapacityMah != null) {
+            KeyValueRow("Dolu / Tasarım Kapasitesi", "${report.fullCapacityMah ?: "-"} / ${report.designCapacityMah ?: "-"} mAh", mono = true)
         }
+        if (report.cisdCapMaxMah != null && report.cisdCapMinMah != null) {
+            KeyValueRow("Ömür Kapasite Aralığı", "${report.cisdCapMinMah} - ${report.cisdCapMaxMah} mAh", TextMuted, mono = true)
+        }
+        report.voltageSagMv?.let { KeyValueRow("OCV / Yük Voltaj Farkı", "$it mV", if (it < 200) AccentGreen else AccentAmber, mono = true) }
+        report.siopLevelPct?.let { KeyValueRow("Termal Şarj Limiti (SIOP)", "%$it", mono = true) }
         report.extras.forEach { (k, v) -> KeyValueRow(k, v, mono = true) }
         HorizontalDivider(color = CardBorder)
+        SectionLabel("Ömür Boyu Termal ve Koruma Geçmişi (CISD)")
+        KeyValueRow("Kablo / Kablosuz Takma", "${report.wirePlugCount} / ${report.wirelessPlugCount}", mono = true)
+        report.lifetimeMaxBatTempC?.let {
+            val minS = report.lifetimeMinBatTempC?.let { m -> String.format(Locale.US, "%.1f - ", m) } ?: ""
+            KeyValueRow("Pil Ömür Sıcaklık Aralığı", "$minS${String.format(Locale.US, "%.1f C", it)}", if (it < 48f) AccentGreen else AccentAmber, mono = true)
+        }
+        report.lifetimeMaxChgTempC?.let { KeyValueRow("Şarj IC Tepe Sıcaklığı", String.format(Locale.US, "%.1f C", it), mono = true) }
+        report.lifetimeMaxUsbTempC?.let { KeyValueRow("USB Port Tepe Sıcaklığı", String.format(Locale.US, "%.1f C", it), mono = true) }
+        KeyValueRow("Şişme Koruma Kaydı", "${report.lifetimeSwellingCount} kez", if (report.lifetimeSwellingCount == 0) AccentGreen else AccentRed, mono = true)
+        KeyValueRow("USB Aşırı Isınma Kaydı", "${report.lifetimeUsbOverheatCount} kez", if (report.lifetimeUsbOverheatCount == 0) AccentGreen else AccentRed, mono = true)
+        KeyValueRow("Aşırı Voltaj (OVP) Kaydı", "${report.lifetimeOvpCount} kez", if (report.lifetimeOvpCount == 0) AccentGreen else AccentAmber, mono = true)
+        HorizontalDivider(color = CardBorder)
         KeyValueRow("Şarj Protokolü", report.chargingProtocol, AccentBlue)
-        KeyValueRow("Şarj Denetleyici IC", report.chargerIc, mono = true)
-        KeyValueRow("Kablosuz Şarj IC", report.wirelessIc, mono = true)
-        KeyValueRow("Kablo Bağlantı Sayacı", report.wirePlugCount, mono = true)
-        report.usbTempC?.let { KeyValueRow("USB Port Sıcaklığı", String.format(Locale.US, "%.1f C", it), mono = true) }
-        report.chargerTempC?.let { KeyValueRow("Şarj IC Sıcaklığı", String.format(Locale.US, "%.1f C", it), mono = true) }
-        report.subBatteryTempC?.let { KeyValueRow("Alt Hücre Sıcaklığı", String.format(Locale.US, "%.1f C", it), mono = true) }
-        KeyValueRow("Şişme / Termal Koruma", report.swellingFlag)
+        KeyValueRow("Şarj / Kablosuz IC", "${report.chargerIc} / ${report.wirelessIc}", TextMuted, mono = true)
+        report.usbTempC?.let { KeyValueRow("Anlık USB / Şarj IC Isısı", String.format(Locale.US, "%.1f / %.1f C", it, report.chargerTempC ?: 0f), mono = true) }
     }
 }
 
 @Composable
 private fun SecurityRootCard(report: RootSecurityReport?) {
     if (report == null) {
-        PendingAuditCard("Orijinallik, Knox ve Bootloader")
+        PendingAuditCard("Knox, Bootloader ve Orijinallik")
         return
     }
     FlatCard(borderColor = statusColorClean(report.status)) {
-        AuditCardHeader("Orijinallik, Knox ve Bootloader", report.status)
-        KeyValueRow("Özet", report.summary, statusColorClean(report.status))
+        AuditCardHeader("Knox, Bootloader ve Orijinallik", report.status)
+        DiagnosisBanner(report.status, report.diagnosisTitle, report.diagnosisDetail)
         HorizontalDivider(color = CardBorder)
-        KeyValueRow(
-            "Verified Boot (AVB)",
-            report.verifiedBootState.uppercase(Locale.US),
-            if (report.verifiedBootState.equals("green", true)) AccentGreen else AccentAmber,
-            mono = true
-        )
-        KeyValueRow(
-            "Bootloader Kilidi",
-            report.bootloaderLocked,
-            if (report.bootloaderLocked.startsWith("Kilitli")) AccentGreen else AccentAmber
-        )
+        KeyValueRow("Verified Boot (AVB)", report.verifiedBootState.uppercase(Locale.US), if (report.verifiedBootState.equals("green", true)) AccentGreen else AccentAmber, mono = true)
+        KeyValueRow("Bootloader Kilidi", report.bootloaderLocked, if (report.bootloaderLocked.startsWith("Kilitli")) AccentGreen else AccentAmber)
         KeyValueRow("VBMeta Durumu", report.vbmetaState, mono = true)
-        KeyValueRow(
-            "Knox Garanti Biti",
-            report.knoxWarrantyBit,
-            if (report.knoxWarrantyBit.startsWith("0x1")) AccentRed else AccentGreen,
-            mono = true
-        )
-        KeyValueRow(
-            "SELinux Modu",
-            report.selinuxMode,
-            if (report.selinuxMode.equals("Enforcing", true)) AccentGreen else AccentAmber,
-            mono = true
-        )
+        KeyValueRow("Knox Garanti Biti", report.knoxWarrantyBit, if (report.knoxWarrantyBit.startsWith("0x1")) AccentRed else AccentGreen, mono = true)
+        KeyValueRow("SELinux Modu", report.selinuxMode, if (report.selinuxMode.equals("Enforcing", true)) AccentGreen else AccentAmber, mono = true)
         KeyValueRow("Root Sağlayıcı", report.suProvider, AccentBlue, mono = true)
+        KeyValueRow("DRM / Widevine", report.widevineStatus)
         HorizontalDivider(color = CardBorder)
+        KeyValueRow("Fabrika Çıkış Android", report.firstApiLevel, mono = true)
+        KeyValueRow("Anakart PCB Revizyonu", report.pcbHardwareRev, mono = true)
+        KeyValueRow("DRAM Çip Bilgisi", report.dramChipInfo, mono = true)
         KeyValueRow("Güvenlik Yaması", report.securityPatch, mono = true)
         KeyValueRow("Build Tags", report.buildTags, mono = true)
         KeyValueRow("CSC / Bölge Kodu", report.cscRegion, mono = true)
@@ -288,12 +305,12 @@ private fun SecurityRootCard(report: RootSecurityReport?) {
 @Composable
 private fun StorageRootCard(report: RootStorageReport?) {
     if (report == null) {
-        PendingAuditCard("UFS / NAND Aşınma ve Çip")
+        PendingAuditCard("UFS / NAND Aşınma ve Bölüm")
         return
     }
     FlatCard(borderColor = statusColorClean(report.status)) {
-        AuditCardHeader("UFS / NAND Aşınma ve Çip", report.status)
-        KeyValueRow("Özet", report.summary, statusColorClean(report.status))
+        AuditCardHeader("UFS / NAND Aşınma ve Bölüm", report.status)
+        DiagnosisBanner(report.status, report.diagnosisTitle, report.diagnosisDetail)
         HorizontalDivider(color = CardBorder)
         KeyValueRow("Depolama Teknolojisi", "${report.storageType} (${report.specVersion})", mono = true)
         KeyValueRow("Üretici / Model", report.vendorModel, mono = true)
@@ -301,71 +318,73 @@ private fun StorageRootCard(report: RootStorageReport?) {
         HorizontalDivider(color = CardBorder)
         KeyValueRow("NAND Aşınma A (Genel)", report.lifeTimeA, AccentGreen, mono = true)
         KeyValueRow("NAND Aşınma B (TLC/MLC)", report.lifeTimeB, AccentGreen, mono = true)
+        KeyValueRow("Ömür Sonu (EOL)", report.eolStatus, if (report.eolStatus.startsWith("Normal")) AccentGreen else AccentAmber)
         KeyValueRow(
-            "Ömür Sonu (EOL)",
-            report.eolStatus,
-            if (report.eolStatus.startsWith("Normal")) AccentGreen else AccentAmber
-        )
-        KeyValueRow(
-            "Donanım I/O Hata",
-            "${report.ioErrorCount}",
-            if (report.ioErrorCount == 0) AccentGreen else AccentRed,
+            "SCSI Olay Sayacı (ioerr)",
+            if (report.ioErrorCount in 1..19) "${report.ioErrorCount} (Normal açılış)" else "${report.ioErrorCount}",
+            when {
+                report.ioErrorCount >= 100 -> AccentRed
+                report.ioErrorCount >= 20 -> AccentAmber
+                else -> AccentGreen
+            },
             mono = true
         )
-        KeyValueRow(
-            "I/O Zaman Aşımı",
-            "${report.ioTimeoutCount}",
-            if (report.ioTimeoutCount == 0) AccentGreen else AccentAmber,
-            mono = true
-        )
+        KeyValueRow("I/O Zaman Aşımı", "${report.ioTimeoutCount}", if (report.ioTimeoutCount < 2) AccentGreen else AccentAmber, mono = true)
         HorizontalDivider(color = CardBorder)
         KeyValueRow("/data Dosya Sistemi", report.dataFsType, mono = true)
-        KeyValueRow("I/O Zamanlayıcı", report.ioScheduler, TextMuted, mono = true)
+        KeyValueRow("/data Doluluk", report.dataUsageLine, mono = true)
+        KeyValueRow("Aktif I/O Zamanlayıcı", report.activeScheduler, TextMuted, mono = true)
+        KeyValueRow("Kuyruk Derinliği", report.queueDepth, TextMuted, mono = true)
     }
 }
 
 @Composable
 private fun SocThermalRootCard(report: RootSocThermalReport?) {
     if (report == null) {
-        PendingAuditCard("SoC, Termal Bölgeler ve GPU")
+        PendingAuditCard("SoC Silikon, Termal ve Throttling")
         return
     }
     FlatCard(borderColor = statusColorClean(report.status)) {
-        AuditCardHeader("SoC, Termal Bölgeler ve GPU", report.status)
-        KeyValueRow("Özet", report.summary, statusColorClean(report.status))
+        AuditCardHeader("SoC Silikon, Termal ve Throttling", report.status)
+        DiagnosisBanner(report.status, report.diagnosisTitle, report.diagnosisDetail)
         HorizontalDivider(color = CardBorder)
+        KeyValueRow("SoC Silikon Kimliği", report.socSilicon, AccentBlue, mono = true)
+        if (report.socSerial != "-") KeyValueRow("SoC Silikon Seri No", report.socSerial, TextMuted, mono = true)
         KeyValueRow("GPU Modeli", report.gpuModel, mono = true)
         KeyValueRow("GPU Anlık Frekans", report.gpuCurMhz, AccentBlue, mono = true)
-        if (report.gpuMinMaxMhz != "-") {
-            KeyValueRow("GPU Min / Maks", report.gpuMinMaxMhz, mono = true)
-        }
+        if (report.gpuMinMaxMhz != "-") KeyValueRow("GPU Min / Maks", report.gpuMinMaxMhz, mono = true)
         KeyValueRow("GPU Yükü", report.gpuBusyPct, mono = true)
         HorizontalDivider(color = CardBorder)
         report.cpuPeakC?.let { KeyValueRow("CPU Tepe Sıcaklık", String.format(Locale.US, "%.1f C", it), tempColor(it), mono = true) }
         report.gpuPeakC?.let { KeyValueRow("GPU Tepe Sıcaklık", String.format(Locale.US, "%.1f C", it), tempColor(it), mono = true) }
         report.pmicPeakC?.let { KeyValueRow("PMIC / Güç IC", String.format(Locale.US, "%.1f C", it), tempColor(it), mono = true) }
         report.skinOrBatteryC?.let { KeyValueRow("Kasa / Pil Sensörü", String.format(Locale.US, "%.1f C", it), tempColor(it), mono = true) }
-        KeyValueRow("zRAM Bellek", report.zramSummary, mono = true)
-        KeyValueRow("Çekirdek (Kernel)", report.kernelVersion, TextMuted, mono = true)
+        KeyValueRow("Aktif Termal Kısma", if (report.activeMitigations.isEmpty()) "Yok (Tam performans)" else "${report.activeMitigations.size} kural aktif", if (report.activeMitigations.isEmpty()) AccentGreen else AccentAmber)
+        KeyValueRow("zRAM", report.zramSummary, mono = true)
+        KeyValueRow("Çekirdek", report.kernelVersion, TextMuted, mono = true)
+    }
+
+    if (report.activeMitigations.isNotEmpty()) {
+        FlatCard(borderColor = AccentAmber) {
+            SectionLabel("Aktif Termal Kısma Kuralları")
+            report.activeMitigations.forEach { m ->
+                KeyValueRow(m.name, "Seviye ${m.curState} / ${m.maxState}", AccentAmber, mono = true)
+            }
+        }
     }
 
     if (report.cpuClusters.isNotEmpty()) {
         FlatCard {
             SectionLabel("CPU Kümeleri ve Frekanslar")
             report.cpuClusters.forEach { c ->
-                KeyValueRow(
-                    "${c.label} (${c.coreRange})",
-                    "${c.currentMhz} / ${c.maxMhz} MHz (${c.governor})",
-                    AccentBlue,
-                    mono = true
-                )
+                KeyValueRow("${c.label} (${c.coreRange})", "${c.currentMhz} / ${c.maxMhz} MHz (${c.governor})", AccentBlue, mono = true)
             }
         }
     }
 
     if (report.hottestZones.isNotEmpty()) {
         FlatCard {
-            SectionLabel("En Sıcak Termal Bölgeler (${report.totalZones} Bölge)")
+            SectionLabel("En Sıcak 10 Termal Bölge (Toplam ${report.totalZones})")
             report.hottestZones.forEach { z ->
                 KeyValueRow(z.name, String.format(Locale.US, "%.1f C", z.tempC), tempColor(z.tempC), mono = true)
             }
@@ -380,30 +399,22 @@ private fun ModemImeiRootCard(
     onOpenBtk: () -> Unit
 ) {
     if (report == null) {
-        PendingAuditCard("Otomatik IMEI 1/2 ve Modem")
+        PendingAuditCard("Otomatik IMEI 1/2 ve 5G/LTE")
         return
     }
     FlatCard(borderColor = statusColorClean(report.status)) {
-        AuditCardHeader("Otomatik IMEI 1/2 ve Modem", report.status)
-        KeyValueRow("Özet", report.summary, statusColorClean(report.status))
+        AuditCardHeader("Otomatik IMEI 1/2 ve 5G/LTE", report.status)
+        DiagnosisBanner(report.status, report.diagnosisTitle, report.diagnosisDetail)
         HorizontalDivider(color = CardBorder)
 
-        ImeiCopyRow(
-            label = "IMEI 1 (Otomatik)",
-            imei = report.imei1,
-            valid = report.imei1Valid,
-            onCopy = onCopyImei
-        )
+        ImeiCopyRow("IMEI 1 (Otomatik)", report.imei1, report.imei1Valid, onCopyImei)
         if (report.imei2 != null) {
-            ImeiCopyRow(
-                label = "IMEI 2 (Çift SIM / eSIM)",
-                imei = report.imei2,
-                valid = report.imei2Valid,
-                onCopy = onCopyImei
-            )
+            ImeiCopyRow("IMEI 2 (Çift SIM / eSIM)", report.imei2, report.imei2Valid, onCopyImei)
         }
 
         HorizontalDivider(color = CardBorder)
+        KeyValueRow("Hücresel Ağ / Teknoloji", report.radioTech, AccentBlue)
+        KeyValueRow("RF Sinyal Kalitesi", report.signalDetail, mono = true)
         KeyValueRow("Baz Bant (Modem)", report.baseband, mono = true)
         KeyValueRow("SIM Durumu", report.simState, mono = true)
         KeyValueRow("Operatör", report.operatorAlpha)
@@ -463,19 +474,20 @@ private fun ImeiCopyRow(
 @Composable
 private fun PartsLogRootCard(report: RootPartsLogReport?) {
     if (report == null) {
-        PendingAuditCard("Parça Kimliği ve Donanım Logu")
+        PendingAuditCard("Panel, Kamera ve Hata Logu")
         return
     }
     FlatCard(borderColor = statusColorClean(report.status)) {
-        AuditCardHeader("Parça Kimliği ve Donanım Logu", report.status)
-        KeyValueRow("Özet", report.summary, statusColorClean(report.status))
+        AuditCardHeader("Panel, Kamera ve Hata Logu", report.status)
+        DiagnosisBanner(report.status, report.diagnosisTitle, report.diagnosisDetail)
         HorizontalDivider(color = CardBorder)
         KeyValueRow("Ekran Panel Tipi", report.panelType, mono = true)
-        if (report.panelName != "-") KeyValueRow("Panel Adı", report.panelName, mono = true)
-        if (report.panelManufacture != "-") KeyValueRow("Panel Üretim Kodu", report.panelManufacture, mono = true)
+        if (report.panelName != "-") KeyValueRow("Panel Modeli", report.panelName, mono = true)
+        if (report.panelManufacture != "-") KeyValueRow("Panel Üretim Tarihi", report.panelManufacture, mono = true)
         if (report.panelOctaId != "-") KeyValueRow("OCTA Kimliği", report.panelOctaId, mono = true)
-        if (report.displayMode != "-") KeyValueRow("SurfaceFlinger", report.displayMode, TextMuted, mono = true)
-        KeyValueRow("Dokunmatik IC", report.touchController, mono = true)
+        if (report.panelAging != "-") KeyValueRow("Panel Yanık / Aşınma", report.panelAging, AccentGreen)
+        if (report.panelVrr != "-") KeyValueRow("LTPO / VRR Aralığı", report.panelVrr, AccentBlue, mono = true)
+        KeyValueRow("Dokunmatik IC", report.touchControllers, mono = true)
         HorizontalDivider(color = CardBorder)
         if (report.rearCameras.isNotEmpty()) {
             report.rearCameras.forEachIndexed { idx, cam ->
@@ -485,7 +497,7 @@ private fun PartsLogRootCard(report: RootPartsLogReport?) {
             KeyValueRow("Arka Kamera Sensörü", "Standart Camera2 arayüzü")
         }
         KeyValueRow("Ön Kamera Sensörü", report.frontCamera, mono = true)
-        KeyValueRow("Ses Kartı (ALSA)", report.audioCards, mono = true)
+        KeyValueRow("Ses Kartı (ALSA)", report.audioCards, TextMuted, mono = true)
     }
 
     FlatCard(borderColor = if (report.kernelErrorCount > 0) AccentAmber else CardBorder) {
@@ -494,7 +506,7 @@ private fun PartsLogRootCard(report: RootPartsLogReport?) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SectionLabel("Çekirdek Donanım Hata Logu (dmesg)")
+            SectionLabel("Gerçek Çekirdek Donanım Hataları (dmesg)")
             Text(
                 text = "${report.kernelErrorCount} kayıt",
                 color = if (report.kernelErrorCount == 0) AccentGreen else AccentAmber,
@@ -505,7 +517,7 @@ private fun PartsLogRootCard(report: RootPartsLogReport?) {
         }
         if (report.kernelErrorSamples.isEmpty()) {
             Text(
-                text = "I2C, UFS, termal kesme veya watchdog donanım hatası tespit edilmedi.",
+                text = "Gerçek I2C NACK, UFS abort, termal kapanma veya watchdog hatası tespit edilmedi (sıfır hatalı telemetri satırları otomatik elendi).",
                 color = TextMuted,
                 fontSize = 12.sp
             )
@@ -513,11 +525,121 @@ private fun PartsLogRootCard(report: RootPartsLogReport?) {
             report.kernelErrorSamples.forEach { line ->
                 Text(
                     text = line,
-                    color = TextPrimary.copy(alpha = 0.85f),
+                    color = AccentAmber,
                     fontSize = 10.5.sp,
                     fontFamily = FontFamily.Monospace
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PowerDrainRootCard(report: RootPowerDrainReport?) {
+    if (report == null) {
+        PendingAuditCard("Güç, Wakelock ve Boşta Akış")
+        return
+    }
+    FlatCard(borderColor = statusColorClean(report.status)) {
+        AuditCardHeader("Güç, Wakelock ve Boşta Akış", report.status)
+        DiagnosisBanner(report.status, report.diagnosisTitle, report.diagnosisDetail)
+        HorizontalDivider(color = CardBorder)
+        report.currentNowMa?.let { KeyValueRow("Anlık Akım", "$it mA", AccentBlue, mono = true) }
+        report.currentAvgMa?.let { KeyValueRow("Ortalama Akım", "$it mA", mono = true) }
+        report.powerWatts?.let { KeyValueRow("Anlık Güç", String.format(Locale.US, "%.2f W", it), mono = true) }
+        if (report.ocvMv != null && report.vbatMv != null) {
+            KeyValueRow("OCV / Yük Voltajı", "${report.ocvMv} / ${report.vbatMv} mV", mono = true)
+        }
+        report.voltageSagMv?.let { KeyValueRow("Voltaj Düşümü (İç Direnç)", "$it mV", if (it < 200) AccentGreen else AccentAmber, mono = true) }
+        report.siopLevelPct?.let { KeyValueRow("SIOP Termal Güç Limiti", "%$it", mono = true) }
+        HorizontalDivider(color = CardBorder)
+        KeyValueRow("Derin Uyku (Doze)", report.dozeState, mono = true)
+        KeyValueRow("Ekran / Güç Durumu", report.screenState, mono = true)
+        KeyValueRow("Çekirdek Wakeup Kaynağı", "${report.wakeupSourceCount} adet", TextMuted, mono = true)
+        if (report.topWakeups.isNotEmpty()) {
+            HorizontalDivider(color = CardBorder)
+            SectionLabel("Aktif Wakelock Kayıtları")
+            report.topWakeups.forEach { wl ->
+                Text(wl, color = TextMuted, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemoryCrashRootCard(report: RootMemoryCrashReport?) {
+    if (report == null) {
+        PendingAuditCard("LPDDR, PSI ve Çökme Geçmişi")
+        return
+    }
+    FlatCard(borderColor = statusColorClean(report.status)) {
+        AuditCardHeader("LPDDR, PSI ve Çökme Geçmişi", report.status)
+        DiagnosisBanner(report.status, report.diagnosisTitle, report.diagnosisDetail)
+        HorizontalDivider(color = CardBorder)
+        KeyValueRow("DRAM Üreticisi", report.dramVendor, AccentBlue)
+        KeyValueRow("DRAM Çip Yapılandırması", report.dramInfo, mono = true)
+        KeyValueRow("Kullanılabilir / Toplam RAM", "${report.memAvailMb} / ${report.memTotalMb} MB", mono = true)
+        KeyValueRow("Kernel Slab / Dirty", "${report.slabMb} / ${report.dirtyMb} MB", TextMuted, mono = true)
+        KeyValueRow("zRAM Sıkıştırma", report.zramSummary, mono = true)
+        HorizontalDivider(color = CardBorder)
+        SectionLabel("Çekirdek Baskı İstatistikleri (Linux PSI)")
+        KeyValueRow("CPU Baskısı (Stall)", report.psiCpuAvg, mono = true)
+        KeyValueRow("RAM Baskısı (Stall)", report.psiMemAvg, mono = true)
+        KeyValueRow("Disk I/O Baskısı (Stall)", report.psiIoAvg, mono = true)
+        HorizontalDivider(color = CardBorder)
+        KeyValueRow("Kernel Panic (pstore)", "${report.pstorePanicCount} kayıt", if (report.pstorePanicCount == 0) AccentGreen else AccentRed, mono = true)
+        KeyValueRow("Uygulama Tombstone Arşivi", "${report.tombstoneCount} kayıt (bilgi)", TextMuted, mono = true)
+    }
+}
+
+@Composable
+private fun RfChipsRootCard(report: RootRfChipsReport?) {
+    if (report == null) {
+        PendingAuditCard("Wi-Fi, Bluetooth, NFC ve GNSS")
+        return
+    }
+    FlatCard(borderColor = statusColorClean(report.status)) {
+        AuditCardHeader("Wi-Fi, Bluetooth, NFC ve GNSS", report.status)
+        DiagnosisBanner(report.status, report.diagnosisTitle, report.diagnosisDetail)
+        HorizontalDivider(color = CardBorder)
+        KeyValueRow("Wi-Fi Arayüzü", report.wifiInterface, mono = true)
+        KeyValueRow("Wi-Fi Bağlantı / RSSI", report.wifiLinkDetail, AccentBlue, mono = true)
+        KeyValueRow("Wi-Fi Standartları", report.wifiStandards)
+        KeyValueRow("Wi-Fi Donanım MAC", report.wifiMac, mono = true)
+        HorizontalDivider(color = CardBorder)
+        KeyValueRow("Bluetooth Durumu", report.btStatus)
+        KeyValueRow("BT Ses / Profil", report.btAudioSupport, TextMuted, mono = true)
+        KeyValueRow("NFC Denetleyici", report.nfcChipStatus)
+        KeyValueRow("GNSS / GPS Alıcı", report.gnssProviderDetail)
+    }
+}
+
+@Composable
+private fun CalibrationMechRootCard(report: RootCalibrationMechReport?) {
+    if (report == null) {
+        PendingAuditCard("Parmak İzi, Menteşe ve Konnektör")
+        return
+    }
+    FlatCard(borderColor = statusColorClean(report.status)) {
+        AuditCardHeader("Parmak İzi, Menteşe ve Konnektör", report.status)
+        DiagnosisBanner(report.status, report.diagnosisTitle, report.diagnosisDetail)
+        HorizontalDivider(color = CardBorder)
+        KeyValueRow("Parmak İzi Sensör IC", report.fingerprintVendorModel, AccentBlue, mono = true)
+        KeyValueRow("Parmak İzi Tipi", report.fingerprintType)
+        KeyValueRow("Sensör Sıfırlama Sayacı", "${report.fingerprintResets}", if (report.fingerprintResets < 10) AccentGreen else AccentAmber, mono = true)
+        HorizontalDivider(color = CardBorder)
+        report.connectorTotal?.let { total ->
+            val disc = report.connectorDisconnected ?: 0
+            KeyValueRow("İç Anakart Konnektörleri", "$disc kopuk / $total izlenen hat", if (disc == 0) AccentGreen else AccentRed, mono = true)
+        }
+        if (report.connectorState != "-") KeyValueRow("Konnektör Durum Kodu", report.connectorState, TextMuted, mono = true)
+        if (report.hingeFoldCount != "-") KeyValueRow("Katlama / Hall Sayacı", report.hingeFoldCount, AccentBlue, mono = true)
+        if (report.hingeFlipState != "-") KeyValueRow("Menteşe / Kapak Durumu", report.hingeFlipState, mono = true)
+        KeyValueRow("Kamera EEPROM / Kalibrasyon", report.cameraCalSummary)
+        HorizontalDivider(color = CardBorder)
+        KeyValueRow("Çekirdek Sensör Sürücüsü", "${report.sensorDriverCount} adet", mono = true)
+        if (report.sensorDriversPreview != "-") {
+            Text(report.sensorDriversPreview, color = TextMuted, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
         }
     }
 }

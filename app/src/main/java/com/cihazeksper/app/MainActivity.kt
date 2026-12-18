@@ -142,10 +142,8 @@ class MainActivity : ComponentActivity() {
                     )
 
                     AppRoute.CONNECTIVITY_IMEI_TEST -> ConnectivityImeiScreen(
-                        isRootActive = state.settings.isRootMode && state.rootAudit.status.isRootGranted,
                         onBack = viewModel::goHome,
                         onResultRecorded = viewModel::recordResult,
-                        onImeiStatusUpdated = viewModel::updateImeiStatus,
                         onNextInFlow = if (state.inQuickFlow) ({
                             viewModel.navigateTo(AppRoute.REPORT, quickFlow = false)
                         }) else null
