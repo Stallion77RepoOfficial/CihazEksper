@@ -23,8 +23,8 @@ android {
         applicationId = "com.cihazeksper"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.3.3"
+        versionCode = 6
+        versionName = "0.3.4"
     }
 
     signingConfigs {
@@ -73,5 +73,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    implementation("com.google.zxing:core:3.5.3")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

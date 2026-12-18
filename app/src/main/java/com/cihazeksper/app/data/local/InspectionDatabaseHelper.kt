@@ -167,6 +167,15 @@ class InspectionDatabaseHelper(context: Context) :
             }
         }
 
+        val ramByInspection = HashMap<Long, String>()
+        db.rawQuery("SELECT inspectionId, totalRamGb FROM device_snapshots", null).use { sc ->
+            val idxInsId = sc.getColumnIndexOrThrow("inspectionId")
+            val idxRam = sc.getColumnIndexOrThrow("totalRamGb")
+            while (sc.moveToNext()) {
+                ramByInspection[sc.getLong(idxInsId)] = sc.getString(idxRam)
+            }
+        }
+
         val list = mutableListOf<InspectionWithResults>()
         db.rawQuery("SELECT * FROM inspections ORDER BY createdAtEpochMs DESC", null).use { c ->
             val idxId = c.getColumnIndexOrThrow("id")
@@ -192,7 +201,13 @@ class InspectionDatabaseHelper(context: Context) :
                     imeiStatus = c.getString(idxImei),
                     notes = c.getString(idxNotes)
                 )
-                list.add(InspectionWithResults(ins, resultsByInspection[id].orEmpty()))
+                list.add(
+                    InspectionWithResults(
+                        inspection = ins,
+                        results = resultsByInspection[id].orEmpty(),
+                        totalRamGb = ramByInspection[id].orEmpty()
+                    )
+                )
             }
         }
         return list

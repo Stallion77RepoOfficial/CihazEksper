@@ -62,7 +62,8 @@ class MainActivity : ComponentActivity() {
                         onOpenBiometricCameraTest = { viewModel.navigateTo(AppRoute.BIOMETRIC_CAMERA_TEST) },
                         onOpenConnectivityImeiTest = { viewModel.navigateTo(AppRoute.CONNECTIVITY_IMEI_TEST) },
                         onOpenReport = { viewModel.navigateTo(AppRoute.REPORT) },
-                        onOpenHistory = { viewModel.navigateTo(AppRoute.HISTORY) }
+                        onOpenHistory = { viewModel.navigateTo(AppRoute.HISTORY) },
+                        onOpenCompare = { viewModel.openCompare() }
                     )
 
                     AppRoute.HARDWARE_INVENTORY -> HardwareInventoryScreen(
@@ -159,6 +160,14 @@ class MainActivity : ComponentActivity() {
                         inspections = state.history,
                         errorMessage = state.errorMessage,
                         onDelete = viewModel::deleteHistoryItem,
+                        onCompare = { a, b -> viewModel.openCompare(a, b) },
+                        onBack = viewModel::goHome
+                    )
+
+                    AppRoute.COMPARE_REPORTS -> CompareReportsScreen(
+                        inspections = state.history,
+                        initialFirstId = state.compareFirstId,
+                        initialSecondId = state.compareSecondId,
                         onBack = viewModel::goHome
                     )
                 }

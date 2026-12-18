@@ -33,7 +33,8 @@ enum class AppRoute {
     BIOMETRIC_CAMERA_TEST,
     CONNECTIVITY_IMEI_TEST,
     REPORT,
-    HISTORY
+    HISTORY,
+    COMPARE_REPORTS
 }
 
 data class InspectionUiState(
@@ -50,7 +51,9 @@ data class InspectionUiState(
     val userMessage: String? = null,
     val errorMessage: String? = null,
     val volumeUpVerified: Boolean = false,
-    val volumeDownVerified: Boolean = false
+    val volumeDownVerified: Boolean = false,
+    val compareFirstId: Long? = null,
+    val compareSecondId: Long? = null
 ) {
     val categoryStatuses: Map<TestCategory, TestStatus>
         get() = sessionResults
@@ -101,9 +104,22 @@ class InspectionViewModel(application: Application) : AndroidViewModel(applicati
                 errorMessage = null
             )
         }
-        if (route == AppRoute.HISTORY) {
+        if (route == AppRoute.HISTORY || route == AppRoute.COMPARE_REPORTS) {
             loadHistoryAsync()
         }
+    }
+
+    fun openCompare(firstId: Long? = null, secondId: Long? = null) {
+        _uiState.update {
+            it.copy(
+                route = AppRoute.COMPARE_REPORTS,
+                inQuickFlow = false,
+                compareFirstId = firstId,
+                compareSecondId = secondId,
+                errorMessage = null
+            )
+        }
+        loadHistoryAsync()
     }
 
     fun startQuickFlow() {

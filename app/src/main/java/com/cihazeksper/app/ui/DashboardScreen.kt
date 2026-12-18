@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
@@ -50,14 +51,15 @@ fun DashboardScreen(
     onOpenBiometricCameraTest: () -> Unit,
     onOpenConnectivityImeiTest: () -> Unit,
     onOpenReport: () -> Unit,
-    onOpenHistory: () -> Unit
+    onOpenHistory: () -> Unit,
+    onOpenCompare: () -> Unit
 ) {
     val context = LocalContext.current
     val appVersion = remember(context) {
         runCatching {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
-            "v${info.versionName ?: "0.3.3"}"
-        }.getOrDefault("v0.3.3")
+            "v${info.versionName ?: "0.3.4"}"
+        }.getOrDefault("v0.3.4")
     }
     val supportedHwCount = remember(snapshot.capabilities) {
         snapshot.capabilities.count { it.supported }
@@ -304,6 +306,47 @@ fun DashboardScreen(
                     modifier = Modifier.weight(1f),
                     onClick = onOpenHistory
                 )
+            }
+
+            Surface(
+                onClick = onOpenCompare,
+                color = CardBg,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, CardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.CompareArrows,
+                            contentDescription = "Raporları Karşılaştır",
+                            tint = AccentBlue,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column {
+                            Text("Geçmiş Raporları Karşılaştır", color = TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                if (savedHistoryCount >= 2) "$savedHistoryCount kayıtlı raporu yan yana kıyasla"
+                                else "Kıyaslama için en az 2 kayıtlı rapor gerekir",
+                                color = TextMuted,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = TextMuted
+                    )
+                }
             }
         }
     }

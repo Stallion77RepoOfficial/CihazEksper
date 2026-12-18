@@ -44,7 +44,8 @@ data class TestResult(
 
 data class InspectionWithResults(
     val inspection: Inspection,
-    val results: List<TestResult>
+    val results: List<TestResult>,
+    val totalRamGb: String = ""
 )
 
 data class HardwareCapability(
