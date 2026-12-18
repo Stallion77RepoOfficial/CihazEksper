@@ -10,7 +10,8 @@ enum class TestCategory(val displayName: String) {
     BIOMETRIC("Biyometrik ve Tuşlar"),
     CAMERA("Kamera ve Flaş"),
     CONNECTIVITY("Bağlantı ve Konum"),
-    IMEI("IMEI")
+    IMEI("IMEI"),
+    ROOT_AUDIT("Derin Servis (Root)")
 }
 
 enum class TestStatus(val label: String) {

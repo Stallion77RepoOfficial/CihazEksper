@@ -48,10 +48,16 @@ class MainActivity : ComponentActivity() {
                         categoryStatuses = state.categoryStatuses,
                         completedTestCount = state.sessionResults.size,
                         savedHistoryCount = state.history.size,
+                        isRootMode = state.settings.isRootMode,
+                        rootAudit = state.rootAudit,
+                        isRootBusy = state.isRootBusy,
                         errorMessage = state.errorMessage,
                         onDismissError = viewModel::clearError,
                         onStartQuickFlow = viewModel::startQuickFlow,
                         onResetSession = viewModel::resetSession,
+                        onOpenSettings = { viewModel.navigateTo(AppRoute.SETTINGS) },
+                        onOpenRootSection = { sec -> viewModel.openRootDiagnostics(sec) },
+                        onRunFullRootAudit = viewModel::runFullRootAudit,
                         onOpenHardwareInventory = { viewModel.navigateTo(AppRoute.HARDWARE_INVENTORY) },
                         onOpenScreenTest = { viewModel.navigateTo(AppRoute.SCREEN_TEST) },
                         onOpenBatteryTest = { viewModel.navigateTo(AppRoute.BATTERY_TEST) },
@@ -73,6 +79,7 @@ class MainActivity : ComponentActivity() {
                     )
 
                     AppRoute.SCREEN_TEST -> ScreenTestScreen(
+                        autoMaxBrightness = state.settings.screenAutoMaxBrightness,
                         onBack = viewModel::goHome,
                         onResultRecorded = viewModel::recordResult,
                         onNextInFlow = if (state.inQuickFlow) ({
@@ -81,6 +88,7 @@ class MainActivity : ComponentActivity() {
                     )
 
                     AppRoute.BATTERY_TEST -> BatteryChargingTestScreen(
+                        rootBattery = if (state.settings.isRootMode && state.rootAudit.status.isRootGranted) state.rootAudit.battery else null,
                         onBack = viewModel::goHome,
                         onResultRecorded = viewModel::recordResult,
                         onNextInFlow = if (state.inQuickFlow) ({
@@ -105,6 +113,8 @@ class MainActivity : ComponentActivity() {
                     )
 
                     AppRoute.STRESS_TEST -> StressTestScreen(
+                        defaultDurationSec = state.settings.stressDefaultDurationSec,
+                        defaultThermalLimitC = state.settings.stressThermalLimitC,
                         onBack = viewModel::goHome,
                         onResultRecorded = viewModel::recordResult,
                         onNextInFlow = if (state.inQuickFlow) ({
@@ -132,6 +142,7 @@ class MainActivity : ComponentActivity() {
                     )
 
                     AppRoute.CONNECTIVITY_IMEI_TEST -> ConnectivityImeiScreen(
+                        isRootActive = state.settings.isRootMode && state.rootAudit.status.isRootGranted,
                         onBack = viewModel::goHome,
                         onResultRecorded = viewModel::recordResult,
                         onImeiStatusUpdated = viewModel::updateImeiStatus,
@@ -148,6 +159,8 @@ class MainActivity : ComponentActivity() {
                         results = state.sessionResults,
                         saved = state.reportSaved,
                         isSaving = state.isDbBusy,
+                        includeValuation = state.settings.reportIncludeValuation,
+                        technicianTag = state.settings.technicianTag,
                         errorMessage = state.errorMessage,
                         userMessage = state.userMessage,
                         onNotesChanged = viewModel::updateSessionNotes,
@@ -168,6 +181,28 @@ class MainActivity : ComponentActivity() {
                         inspections = state.history,
                         initialFirstId = state.compareFirstId,
                         initialSecondId = state.compareSecondId,
+                        defaultDiffOnly = state.settings.compareDefaultDiffOnly,
+                        showPriceDelta = state.settings.compareShowPriceDelta,
+                        onBack = viewModel::goHome
+                    )
+
+                    AppRoute.SETTINGS -> SettingsScreen(
+                        settings = state.settings,
+                        rootStatus = state.rootAudit.status,
+                        isRootProbing = state.isRootBusy,
+                        onUpdateSettings = viewModel::updateSettings,
+                        onSelectMode = viewModel::setOperationMode,
+                        onProbeRoot = { viewModel.probeRootAndTelemetry(forceReconnect = true) },
+                        onOpenRootDiagnostics = { viewModel.openRootDiagnostics() },
+                        onBack = viewModel::goHome
+                    )
+
+                    AppRoute.ROOT_DIAGNOSTICS -> RootDiagnosticsScreen(
+                        bundle = state.rootAudit,
+                        initialSection = state.rootInitialSection,
+                        isRunning = state.isRootBusy,
+                        onRunFullAudit = viewModel::runFullRootAudit,
+                        onProbeRoot = { viewModel.probeRootAndTelemetry(forceReconnect = true) },
                         onBack = viewModel::goHome
                     )
                 }

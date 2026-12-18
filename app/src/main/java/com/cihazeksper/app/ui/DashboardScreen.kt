@@ -17,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -25,6 +24,8 @@ import androidx.compose.ui.unit.sp
 import com.cihazeksper.app.data.model.DeviceSnapshot
 import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestStatus
+import com.cihazeksper.app.hardware.FullRootAuditBundle
+import com.cihazeksper.app.hardware.RootSection
 import com.cihazeksper.app.ui.components.FlatCard
 import com.cihazeksper.app.ui.components.SectionLabel
 import com.cihazeksper.app.ui.components.statusColorClean
@@ -37,10 +38,16 @@ fun DashboardScreen(
     categoryStatuses: Map<TestCategory, TestStatus>,
     completedTestCount: Int,
     savedHistoryCount: Int,
+    isRootMode: Boolean,
+    rootAudit: FullRootAuditBundle,
+    isRootBusy: Boolean,
     errorMessage: String? = null,
     onDismissError: () -> Unit = {},
     onStartQuickFlow: () -> Unit,
     onResetSession: () -> Unit = {},
+    onOpenSettings: () -> Unit,
+    onOpenRootSection: (RootSection) -> Unit,
+    onRunFullRootAudit: () -> Unit,
     onOpenHardwareInventory: () -> Unit,
     onOpenScreenTest: () -> Unit,
     onOpenBatteryTest: () -> Unit,
@@ -54,17 +61,11 @@ fun DashboardScreen(
     onOpenHistory: () -> Unit,
     onOpenCompare: () -> Unit
 ) {
-    val context = LocalContext.current
-    val appVersion = remember(context) {
-        runCatching {
-            val info = context.packageManager.getPackageInfo(context.packageName, 0)
-            "v${info.versionName ?: "0.3.4"}"
-        }.getOrDefault("v0.3.4")
-    }
     val supportedHwCount = remember(snapshot.capabilities) {
         snapshot.capabilities.count { it.supported }
     }
     val totalHwCount = snapshot.capabilities.size
+    val rootGranted = isRootMode && rootAudit.status.isRootGranted
 
     fun combinedStatus(vararg cats: TestCategory): TestStatus? {
         val statuses = cats.mapNotNull { categoryStatuses[it] }
@@ -86,25 +87,58 @@ fun DashboardScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Ust baslik
+            // Ust baslik + sag ustte Ayarlar simgesi (surum bilgisi Ayarlar en altta)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "CihazEksper",
-                    color = TextPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.3).sp
-                )
-                Text(
-                    text = appVersion,
-                    color = TextMuted,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "CihazEksper",
+                        color = TextPrimary,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.3).sp
+                    )
+                    if (isRootMode) {
+                        Surface(
+                            onClick = onOpenSettings,
+                            color = if (rootGranted) AccentGreen.copy(alpha = 0.14f) else AccentAmber.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, if (rootGranted) AccentGreen.copy(alpha = 0.6f) else AccentAmber.copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = if (rootGranted) "ROOT" else "ROOT YOK",
+                                color = if (rootGranted) AccentGreen else AccentAmber,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    onClick = onOpenSettings,
+                    color = CardBg,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (rootGranted) AccentGreen.copy(alpha = 0.55f) else CardBorder),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Ayarlar",
+                            tint = TextPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
 
             errorMessage?.let { err ->
@@ -122,8 +156,8 @@ fun DashboardScreen(
                 }
             }
 
-            // Cihaz ozet karti
-            FlatCard {
+            // Cihaz ozet karti (Root modunda cekirdek telemetrisiyle zenginlesir)
+            FlatCard(borderColor = if (rootGranted) AccentGreen.copy(alpha = 0.5f) else CardBorder) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -131,7 +165,12 @@ fun DashboardScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(snapshot.deviceModel, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text(snapshot.androidVersion, color = TextMuted, fontSize = 12.sp)
+                        Text(
+                            if (rootGranted) "${snapshot.androidVersion}  |  ${rootAudit.status.suVersion}"
+                            else snapshot.androidVersion,
+                            color = TextMuted,
+                            fontSize = 12.sp
+                        )
                     }
                     Text(
                         text = snapshot.networkLabel,
@@ -155,6 +194,37 @@ fun DashboardScreen(
                     SpecCell("Sıcaklık", String.format(Locale.US, "%.1f C", snapshot.batteryTempC))
                     SpecCell("Sensör", "${snapshot.sensorCount}")
                     SpecCell("Donanım", "$supportedHwCount/$totalHwCount")
+                }
+
+                // Root modunda ek cekirdek telemetri satiri
+                if (isRootMode) {
+                    HorizontalDivider(color = CardBorder)
+                    if (rootGranted) {
+                        val t = rootAudit.telemetry
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            SpecCell("Döngü / SOH", "${t.batteryCycle.replace(" döngü", "")} / ${t.batterySohPct}", AccentGreen)
+                            SpecCell("UFS Ömrü", t.ufsWear, AccentBlue)
+                            SpecCell("Güvenlik", t.securitySummary, TextPrimary)
+                            SpecCell("CPU Tepe", t.cpuPeakTempC, AccentAmber)
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isRootBusy) "libsu bağlantısı kuruluyor..."
+                                else "Root yetkisi bekleniyor (Ayarlar'dan denetleyin)",
+                                color = AccentAmber,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onOpenSettings, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                                Text("Ayarlar", color = AccentBlue, fontSize = 11.5.sp)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -209,7 +279,94 @@ fun DashboardScreen(
                 }
             }
 
-            SectionLabel("Donanım Testleri")
+            // Sadece Root (libsu) modu acikken ana menuye eklenen Derin Servis modulleri
+            if (isRootMode) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionLabel("Derin Servis Testleri (Root / libsu)")
+                    TextButton(
+                        onClick = onRunFullRootAudit,
+                        enabled = !isRootBusy,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            if (isRootBusy) "Taranıyor..." else "Tümünü Tara",
+                            color = AccentGreen,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                val t = rootAudit.telemetry
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModuleTile(
+                        title = "Pil Döngüsü ve SOH",
+                        subtitle = if (rootGranted && t.batterySohPct != "-") "${t.batteryCycle}, SOH ${t.batterySohPct}" else "Döngü, gerçek kapasite, IC",
+                        icon = Icons.Default.BatterySaver,
+                        iconTint = AccentGreen,
+                        status = rootAudit.battery?.status,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenRootSection(RootSection.BATTERY) }
+                    )
+                    ModuleTile(
+                        title = "Knox ve Bootloader",
+                        subtitle = if (rootGranted && t.securitySummary != "-") t.securitySummary else "AVB, kilit, SELinux, seri no",
+                        icon = Icons.Default.VerifiedUser,
+                        iconTint = AccentGreen,
+                        status = rootAudit.security?.status,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenRootSection(RootSection.SECURITY) }
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModuleTile(
+                        title = "UFS / NAND Ömrü",
+                        subtitle = if (rootGranted && t.ufsWear != "-") "Aşınma ${t.ufsWear}, EOL" else "Çip aşınma, EOL, I/O hata",
+                        icon = Icons.Default.Memory,
+                        iconTint = AccentGreen,
+                        status = rootAudit.storage?.status,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenRootSection(RootSection.STORAGE) }
+                    )
+                    ModuleTile(
+                        title = "SoC ve Termal Zone",
+                        subtitle = if (rootGranted && t.cpuPeakTempC != "-") "CPU ${t.cpuPeakTempC}, GPU ${t.gpuLiveMhz}" else "Termal bölgeler, MHz, GPU",
+                        icon = Icons.Default.Thermostat,
+                        iconTint = AccentGreen,
+                        status = rootAudit.socThermal?.status,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenRootSection(RootSection.SOC_THERMAL) }
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModuleTile(
+                        title = "Oto IMEI 1/2 ve Modem",
+                        subtitle = if (rootGranted && t.autoImeiCount > 0) "${t.autoImeiCount} IMEI okundu, baz bant" else "Otomatik IMEI, baz bant, EFS",
+                        icon = Icons.Default.SimCard,
+                        iconTint = AccentGreen,
+                        status = rootAudit.modemImei?.status,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenRootSection(RootSection.MODEM_IMEI) }
+                    )
+                    ModuleTile(
+                        title = "Parça Kimliği ve Log",
+                        subtitle = if (rootAudit.partsLog != null) "Hata: ${rootAudit.partsLog.kernelErrorCount}, panel/kamera" else "Panel ID, kamera, dmesg",
+                        icon = Icons.Default.DeveloperBoard,
+                        iconTint = AccentGreen,
+                        status = rootAudit.partsLog?.status,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenRootSection(RootSection.PARTS_LOG) }
+                    )
+                }
+            }
+
+            SectionLabel(if (isRootMode) "Standart Donanım Testleri" else "Donanım Testleri")
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ModuleTile(
@@ -222,7 +379,7 @@ fun DashboardScreen(
                 )
                 ModuleTile(
                     title = "Batarya ve Şarj",
-                    subtitle = "Kablo, kablosuz, voltaj",
+                    subtitle = if (rootGranted) "Kablo, döngü, SOH %, voltaj" else "Kablo, kablosuz, voltaj",
                     icon = Icons.Default.BatteryChargingFull,
                     status = categoryStatuses[TestCategory.BATTERY],
                     modifier = Modifier.weight(1f),
@@ -252,7 +409,7 @@ fun DashboardScreen(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ModuleTile(
                     title = "CPU / GPU / RAM",
-                    subtitle = "3B sahne, FPS, termal",
+                    subtitle = if (rootGranted) "3B sahne, MHz, termal zone" else "3B sahne, FPS, termal",
                     icon = Icons.Default.Speed,
                     status = categoryStatuses[TestCategory.STRESS],
                     modifier = Modifier.weight(1f),
@@ -260,7 +417,7 @@ fun DashboardScreen(
                 )
                 ModuleTile(
                     title = "Depolama",
-                    subtitle = "Yazma, okuma, 4K IOPS",
+                    subtitle = if (rootGranted) "Yazma, okuma, 4K, UFS ömrü" else "Yazma, okuma, 4K IOPS",
                     icon = Icons.Default.Storage,
                     status = categoryStatuses[TestCategory.STORAGE],
                     modifier = Modifier.weight(1f),
@@ -279,7 +436,7 @@ fun DashboardScreen(
                 )
                 ModuleTile(
                     title = "Bağlantı ve IMEI",
-                    subtitle = "Wi-Fi, NFC, GPS, Luhn",
+                    subtitle = if (rootGranted) "Oto IMEI 1/2, Wi-Fi, NFC, GPS" else "Wi-Fi, NFC, GPS, Luhn",
                     icon = Icons.Default.Wifi,
                     status = combinedStatus(TestCategory.CONNECTIVITY, TestCategory.IMEI),
                     modifier = Modifier.weight(1f),
@@ -353,10 +510,10 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun SpecCell(label: String, value: String) {
+private fun SpecCell(label: String, value: String, valueColor: Color = TextPrimary) {
     Column(horizontalAlignment = Alignment.Start) {
         Text(label, color = TextMuted, fontSize = 10.5.sp)
-        Text(value, color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace)
+        Text(value, color = valueColor, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace, maxLines = 1)
     }
 }
 
@@ -367,6 +524,7 @@ private fun ModuleTile(
     icon: ImageVector,
     status: TestStatus?,
     modifier: Modifier = Modifier,
+    iconTint: Color = AccentBlue,
     onClick: () -> Unit
 ) {
     val border = if (status != null && status != TestStatus.PENDING) statusColorClean(status).copy(alpha = 0.65f) else CardBorder
@@ -386,7 +544,7 @@ private fun ModuleTile(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(icon, contentDescription = title, tint = AccentBlue, modifier = Modifier.size(19.dp))
+                Icon(icon, contentDescription = title, tint = iconTint, modifier = Modifier.size(19.dp))
                 if (status != null && status != TestStatus.PENDING) {
                     Text(
                         text = status.label,

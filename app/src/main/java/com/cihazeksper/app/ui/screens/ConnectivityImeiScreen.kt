@@ -42,11 +42,14 @@ import com.cihazeksper.app.data.model.TestStatus
 import com.cihazeksper.app.hardware.DeviceInfoProvider
 import com.cihazeksper.app.hardware.ImeiValidationResult
 import com.cihazeksper.app.hardware.ImeiValidator
+import com.cihazeksper.app.hardware.RootDiagnosticsEngine
 import com.cihazeksper.app.ui.components.*
 import com.cihazeksper.app.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private data class RadioSnapshot(
@@ -139,6 +142,7 @@ private fun probeRadios(context: Context): RadioSnapshot {
 
 @Composable
 fun ConnectivityImeiScreen(
+    isRootActive: Boolean = false,
     onBack: () -> Unit,
     onResultRecorded: (TestResult) -> Unit,
     onImeiStatusUpdated: (String) -> Unit,
@@ -474,6 +478,55 @@ fun ConnectivityImeiScreen(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                if (isRootActive) {
+                    var rootImeiBusy by remember { mutableStateOf(false) }
+                    Button(
+                        onClick = {
+                            if (rootImeiBusy) return@Button
+                            rootImeiBusy = true
+                            noticeText = null
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    RootDiagnosticsEngine.auditModemAndImei()
+                                }
+                                rootImeiBusy = false
+                                if (res.imei1 != null) {
+                                    imeiInput = res.imei1
+                                    val v = ImeiValidator.validate(res.imei1)
+                                    imeiValidation = v
+                                    val extra = if (res.imei2 != null) " | IMEI 2: ${res.imei2}" else ""
+                                    val st = if (v.isValid) "Root Oto: Geçerli (TAC ${res.imei1.take(8)})" else "Root Oto: Geçersiz"
+                                    onImeiStatusUpdated(st)
+                                    onResultRecorded(
+                                        TestResult(
+                                            category = TestCategory.IMEI,
+                                            testName = "IMEI Luhn Doğrulama",
+                                            status = if (v.isValid) TestStatus.PASS else TestStatus.FAIL,
+                                            measuredValue = "IMEI 1: ${res.imei1.take(8)}...$extra"
+                                        )
+                                    )
+                                    if (res.imei2 != null) {
+                                        noticeText = "Root ile 2 IMEI okundu. IMEI 2: ${res.imei2}"
+                                    }
+                                } else {
+                                    noticeText = "Root servisinden IMEI okunamadı; *#06# ile elle girebilirsiniz."
+                                }
+                            }
+                        },
+                        enabled = !rootImeiBusy,
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().height(40.dp)
+                    ) {
+                        Text(
+                            if (rootImeiBusy) "Root ile IMEI Okunuyor..." else "IMEI 1/2 Otomatik Oku (Root)",
+                            color = NavyBg,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.5.sp
+                        )
+                    }
+                }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(

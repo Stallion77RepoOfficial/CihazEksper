@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
+import com.cihazeksper.app.hardware.RootBatteryReport
 import com.cihazeksper.app.ui.components.*
 import com.cihazeksper.app.ui.theme.*
 import kotlinx.coroutines.delay
@@ -66,6 +67,7 @@ private enum class ChargeTestMode(val label: String) {
 
 @Composable
 fun BatteryChargingTestScreen(
+    rootBattery: RootBatteryReport? = null,
     onBack: () -> Unit,
     onResultRecorded: (TestResult) -> Unit,
     onNextInFlow: (() -> Unit)? = null
@@ -308,6 +310,18 @@ fun BatteryChargingTestScreen(
                     KeyValueRow("Mevcut Yük", "${state.chargeCounterMah} mAh", mono = true)
                 }
                 KeyValueRow("Teknoloji", state.technology, TextMuted)
+            }
+
+            if (rootBattery != null) {
+                FlatCard(borderColor = AccentGreen.copy(alpha = 0.6f)) {
+                    SectionLabel("Root Pil Telemetrisi (libsu)")
+                    rootBattery.cycleCount?.let { KeyValueRow("Şarj Döngüsü", "$it döngü", AccentGreen, mono = true) }
+                    rootBattery.sohPct?.let { KeyValueRow("Gerçek Kapasite (SOH)", "%$it", AccentGreen, mono = true) }
+                    if (rootBattery.fullCapacityMah != null && rootBattery.designCapacityMah != null) {
+                        KeyValueRow("Dolu / Tasarım", "${rootBattery.fullCapacityMah} / ${rootBattery.designCapacityMah} mAh", mono = true)
+                    }
+                    KeyValueRow("Şarj Protokolü", rootBattery.chargingProtocol, AccentBlue)
+                }
             }
 
             if (tempHistory.size >= 2) {

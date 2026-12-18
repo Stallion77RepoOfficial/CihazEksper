@@ -105,6 +105,8 @@ private fun ImmersiveModeEffect(enabled: Boolean) {
 
 @Composable
 fun StressTestScreen(
+    defaultDurationSec: Int = 30,
+    defaultThermalLimitC: Float = 45f,
     onBack: () -> Unit,
     onResultRecorded: (TestResult) -> Unit,
     onNextInFlow: (() -> Unit)? = null
@@ -113,12 +115,12 @@ fun StressTestScreen(
     val maxCores = remember { Runtime.getRuntime().availableProcessors().coerceIn(1, 16) }
 
     // Ayarlanabilir test parametreleri
-    var durationSec by rememberSaveable { mutableIntStateOf(30) } // 0 = Suresiz
+    var durationSec by rememberSaveable(defaultDurationSec) { mutableIntStateOf(defaultDurationSec) } // 0 = Suresiz
     var difficultyName by rememberSaveable { mutableStateOf(GpuStressDifficulty.HIGH.name) }
     val difficulty = remember(difficultyName) { GpuStressDifficulty.valueOf(difficultyName) }
     var cpuCoreTarget by rememberSaveable { mutableIntStateOf(maxCores) }
     var ramTargetMb by rememberSaveable { mutableIntStateOf(64) }
-    var thermalLimitC by rememberSaveable { mutableFloatStateOf(45f) } // 0f = Kapali
+    var thermalLimitC by rememberSaveable(defaultThermalLimitC) { mutableFloatStateOf(defaultThermalLimitC) } // 0f = Kapali
 
     var enableGpu by rememberSaveable { mutableStateOf(true) }
     var enableCpu by rememberSaveable { mutableStateOf(true) }

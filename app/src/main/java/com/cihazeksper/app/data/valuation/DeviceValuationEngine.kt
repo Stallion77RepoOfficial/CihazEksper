@@ -61,7 +61,8 @@ object DeviceValuationEngine {
         TestCategory.STORAGE to CategorySpec(6, 10, 4, "Depolama bütünlük / hız sorunu", "Düşük depolama hızı"),
         TestCategory.SENSOR to CategorySpec(6, 6, 2, "Donanım sensörü tepkisiz", "Sensör kısmi uyarısı"),
         TestCategory.BIOMETRIC to CategorySpec(5, 8, 3, "Biyometrik sensör veya tuş arızası", "Biyometrik kayıt / tuş uyarısı"),
-        TestCategory.CONNECTIVITY to CategorySpec(5, 9, 4, "Wi-Fi, Bluetooth, GPS veya modem sorunu", "Bağlantı / konum kilidi uyarısı")
+        TestCategory.CONNECTIVITY to CategorySpec(5, 9, 4, "Wi-Fi, Bluetooth, GPS veya modem sorunu", "Bağlantı / konum kilidi uyarısı"),
+        TestCategory.ROOT_AUDIT to CategorySpec(10, 15, 6, "Derin donanım veya orijinallik riski (Root)", "Bootloader / Knox / donanım uyarısı (Root)")
     )
 
     fun estimateBaseReferenceTry(

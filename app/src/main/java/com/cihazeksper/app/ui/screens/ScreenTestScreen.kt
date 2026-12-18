@@ -71,6 +71,7 @@ private fun readScreenMetrics(context: Context): String {
 
 @Composable
 fun ScreenTestScreen(
+    autoMaxBrightness: Boolean = false,
     onBack: () -> Unit,
     onResultRecorded: (TestResult) -> Unit,
     onNextInFlow: (() -> Unit)? = null
@@ -84,7 +85,9 @@ fun ScreenTestScreen(
     var gridDensityName by rememberSaveable { mutableStateOf(GridDensity.MEDIUM.name) }
     val gridDensity = remember(gridDensityName) { GridDensity.valueOf(gridDensityName) }
     var requiredFingers by rememberSaveable { mutableIntStateOf(2) }
-    var brightnessLevel by rememberSaveable { mutableFloatStateOf(-1f) } // -1f = sistem otomatik
+    var brightnessLevel by rememberSaveable(autoMaxBrightness) {
+        mutableFloatStateOf(if (autoMaxBrightness) 1f else -1f)
+    } // -1f = sistem otomatik
 
     var fullScreenPixelIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var pixelSweepDone by rememberSaveable { mutableStateOf(false) }

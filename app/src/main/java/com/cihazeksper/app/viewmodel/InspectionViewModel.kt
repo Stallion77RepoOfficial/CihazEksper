@@ -11,7 +11,13 @@ import com.cihazeksper.app.data.model.InspectionWithResults
 import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
+import com.cihazeksper.app.data.settings.AppSettings
+import com.cihazeksper.app.data.settings.AppSettingsRepository
+import com.cihazeksper.app.data.settings.OperationMode
 import com.cihazeksper.app.hardware.DeviceInfoProvider
+import com.cihazeksper.app.hardware.FullRootAuditBundle
+import com.cihazeksper.app.hardware.RootDiagnosticsEngine
+import com.cihazeksper.app.hardware.RootSection
 import com.cihazeksper.app.ui.screens.calculateHealthScore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,7 +40,9 @@ enum class AppRoute {
     CONNECTIVITY_IMEI_TEST,
     REPORT,
     HISTORY,
-    COMPARE_REPORTS
+    COMPARE_REPORTS,
+    SETTINGS,
+    ROOT_DIAGNOSTICS
 }
 
 data class InspectionUiState(
@@ -53,7 +61,11 @@ data class InspectionUiState(
     val volumeUpVerified: Boolean = false,
     val volumeDownVerified: Boolean = false,
     val compareFirstId: Long? = null,
-    val compareSecondId: Long? = null
+    val compareSecondId: Long? = null,
+    val settings: AppSettings = AppSettings(),
+    val rootAudit: FullRootAuditBundle = FullRootAuditBundle(),
+    val isRootBusy: Boolean = false,
+    val rootInitialSection: RootSection = RootSection.BATTERY
 ) {
     val categoryStatuses: Map<TestCategory, TestStatus>
         get() = sessionResults
@@ -71,18 +83,115 @@ data class InspectionUiState(
 class InspectionViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = InspectionDatabaseHelper(application.applicationContext)
+    private val settingsRepo = AppSettingsRepository(application.applicationContext)
     private val initialSnapshot = DeviceInfoProvider.readSnapshot(application.applicationContext)
+    private val initialSettings = settingsRepo.load()
 
     private val _uiState = MutableStateFlow(
         InspectionUiState(
             snapshot = initialSnapshot,
-            sessionStartTempC = initialSnapshot.batteryTempC
+            sessionStartTempC = initialSnapshot.batteryTempC,
+            settings = initialSettings
         )
     )
     val uiState: StateFlow<InspectionUiState> = _uiState.asStateFlow()
 
     init {
         loadHistoryAsync()
+        if (initialSettings.isRootMode) {
+            probeRootAndTelemetry(forceReconnect = false)
+        }
+    }
+
+    fun updateSettings(newSettings: AppSettings) {
+        settingsRepo.save(newSettings)
+        _uiState.update { it.copy(settings = newSettings) }
+    }
+
+    fun setOperationMode(mode: OperationMode) {
+        val updated = _uiState.value.settings.copy(operationMode = mode)
+        settingsRepo.save(updated)
+        _uiState.update { it.copy(settings = updated) }
+        if (mode == OperationMode.ROOT_LIBSU) {
+            probeRootAndTelemetry(forceReconnect = true)
+        } else {
+            viewModelScope.launch(Dispatchers.IO) {
+                RootDiagnosticsEngine.closeShell()
+            }
+            _uiState.update {
+                it.copy(
+                    rootAudit = FullRootAuditBundle(),
+                    isRootBusy = false
+                )
+            }
+        }
+    }
+
+    fun probeRootAndTelemetry(forceReconnect: Boolean = true) {
+        if (_uiState.value.isRootBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRootBusy = true) }
+            val (status, telemetry) = withContext(Dispatchers.IO) {
+                val st = RootDiagnosticsEngine.probeRootAccess(forceReconnect = forceReconnect)
+                val tel = if (st.isRootGranted) RootDiagnosticsEngine.readQuickTelemetry() else com.cihazeksper.app.hardware.RootQuickTelemetry()
+                st to tel
+            }
+            _uiState.update { state ->
+                state.copy(
+                    rootAudit = state.rootAudit.copy(status = status, telemetry = telemetry),
+                    isRootBusy = false
+                )
+            }
+        }
+    }
+
+    fun runFullRootAudit() {
+        if (_uiState.value.isRootBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRootBusy = true) }
+            val bundle = withContext(Dispatchers.IO) {
+                RootDiagnosticsEngine.runFullAudit(_uiState.value.rootAudit.status)
+            }
+            val rootResults = if (bundle.status.isRootGranted) {
+                RootDiagnosticsEngine.toTestResults(bundle)
+            } else emptyList()
+
+            _uiState.update { state ->
+                val merged = state.sessionResults.toMutableList()
+                rootResults.forEach { res ->
+                    val idx = merged.indexOfFirst { it.testName == res.testName }
+                    if (idx >= 0) merged[idx] = res else merged.add(res)
+                }
+                val newImei = bundle.modemImei?.let { m ->
+                    if (m.imei1 != null && m.imei1Valid) {
+                        val suffix = if (m.imei2 != null) " + IMEI 2" else ""
+                        "Root Oto: Geçerli (TAC ${m.imei1.take(8)})$suffix"
+                    } else state.imeiStatus
+                } ?: state.imeiStatus
+
+                state.copy(
+                    rootAudit = bundle,
+                    sessionResults = merged,
+                    imeiStatus = newImei,
+                    reportSaved = if (rootResults.isNotEmpty()) false else state.reportSaved,
+                    isRootBusy = false
+                )
+            }
+        }
+    }
+
+    fun openRootDiagnostics(section: RootSection = RootSection.BATTERY) {
+        _uiState.update {
+            it.copy(
+                route = AppRoute.ROOT_DIAGNOSTICS,
+                inQuickFlow = false,
+                rootInitialSection = section,
+                errorMessage = null
+            )
+        }
+        if (!_uiState.value.rootAudit.status.isRootGranted && !_uiState.value.isRootBusy) {
+            probeRootAndTelemetry(forceReconnect = true)
+        }
     }
 
     fun refreshSnapshot() {

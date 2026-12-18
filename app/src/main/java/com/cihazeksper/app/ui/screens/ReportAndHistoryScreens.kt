@@ -80,6 +80,8 @@ fun ReportSummaryScreen(
     results: List<TestResult>,
     saved: Boolean,
     isSaving: Boolean,
+    includeValuation: Boolean = true,
+    technicianTag: String = "",
     errorMessage: String?,
     userMessage: String?,
     onNotesChanged: (String) -> Unit,
@@ -112,13 +114,23 @@ fun ReportSummaryScreen(
     var pendingPdfBytes by remember { mutableStateOf<ByteArray?>(null) }
     var qrPreviewCert by remember { mutableStateOf<GeneratedCertificate?>(null) }
 
-    val reportText = remember(snapshot, score, sessionStartTempC, imeiStatus, notes, results) {
+    val effectiveNotes = remember(notes, technicianTag) {
+        val t = technicianTag.trim()
+        val n = notes.trim()
+        when {
+            t.isNotEmpty() && n.isNotEmpty() -> "Teknisyen: $t | $n"
+            t.isNotEmpty() -> "Teknisyen: $t"
+            else -> n
+        }
+    }
+
+    val reportText = remember(snapshot, score, sessionStartTempC, imeiStatus, effectiveNotes, results) {
         ReportExporter.formatCurrentReportText(
             snapshot = snapshot,
             score = score,
             sessionStartTempC = sessionStartTempC,
             imeiStatus = imeiStatus,
-            notes = notes,
+            notes = effectiveNotes,
             results = results
         )
     }
@@ -149,7 +161,7 @@ fun ReportSummaryScreen(
                         snapshot = snapshot,
                         sessionStartTempC = sessionStartTempC,
                         imeiStatus = imeiStatus,
-                        notes = notes,
+                        notes = effectiveNotes,
                         results = results,
                         valuation = valuation
                     )
@@ -298,73 +310,75 @@ fun ReportSummaryScreen(
                 }
 
                 // 2) Parca Bazli Deger Tahmini Karti
-                item {
-                    FlatCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SectionLabel("Parça Bazlı Değer Tahmini")
-                            Text(
-                                text = if (valuation.totalDeductionPct == 0) "Kesinti yok" else "-%${valuation.totalDeductionPct}",
-                                color = if (valuation.totalDeductionPct == 0) AccentGreen else AccentAmber,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-
-                        Text(
-                            text = "${DeviceValuationEngine.formatTry(valuation.estimatedMinTry)} – ${DeviceValuationEngine.formatTry(valuation.estimatedMaxTry)}",
-                            color = TextPrimary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-
-                        KeyValueRow(
-                            if (valuation.isCustomReference) "Girilen Temiz 2. El Referansı" else "Donanım Sınıfı Referansı",
-                            DeviceValuationEngine.formatTry(valuation.baseReferenceTry),
-                            mono = true
-                        )
-
-                        if (valuation.deductions.isNotEmpty()) {
-                            HorizontalDivider(color = CardBorder)
-                            valuation.deductions.forEach { d ->
-                                KeyValueRow(
-                                    "${d.category.displayName} (${d.reason})",
-                                    "-${DeviceValuationEngine.formatTry(d.deductionTry)} (-%${d.deductionPct})",
-                                    valueColor = AccentAmber,
-                                    mono = true
+                if (includeValuation) {
+                    item {
+                        FlatCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SectionLabel("Parça Bazlı Değer Tahmini")
+                                Text(
+                                    text = if (valuation.totalDeductionPct == 0) "Kesinti yok" else "-%${valuation.totalDeductionPct}",
+                                    color = if (valuation.totalDeductionPct == 0) AccentGreen else AccentAmber,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = FontFamily.Monospace
                                 )
                             }
-                        }
 
-                        OutlinedTextField(
-                            value = customPriceInput,
-                            onValueChange = { raw ->
-                                val digits = raw.filter { it.isDigit() }
-                                if (digits.length <= 6) customPriceInput = digits
-                            },
-                            label = { Text("Temiz 2. El Piyasa Fiyatı (TL, isteğe bağlı)", color = TextMuted, fontSize = 11.5.sp) },
-                            placeholder = {
-                                Text(
-                                    "Otomatik: ${valuation.baseReferenceTry}",
-                                    color = TextMuted.copy(alpha = 0.6f),
-                                    fontSize = 12.sp
-                                )
-                            },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary,
-                                focusedBorderColor = AccentBlue,
-                                unfocusedBorderColor = CardBorder
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                            Text(
+                                text = "${DeviceValuationEngine.formatTry(valuation.estimatedMinTry)} – ${DeviceValuationEngine.formatTry(valuation.estimatedMaxTry)}",
+                                color = TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+
+                            KeyValueRow(
+                                if (valuation.isCustomReference) "Girilen Temiz 2. El Referansı" else "Donanım Sınıfı Referansı",
+                                DeviceValuationEngine.formatTry(valuation.baseReferenceTry),
+                                mono = true
+                            )
+
+                            if (valuation.deductions.isNotEmpty()) {
+                                HorizontalDivider(color = CardBorder)
+                                valuation.deductions.forEach { d ->
+                                    KeyValueRow(
+                                        "${d.category.displayName} (${d.reason})",
+                                        "-${DeviceValuationEngine.formatTry(d.deductionTry)} (-%${d.deductionPct})",
+                                        valueColor = AccentAmber,
+                                        mono = true
+                                    )
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = customPriceInput,
+                                onValueChange = { raw ->
+                                    val digits = raw.filter { it.isDigit() }
+                                    if (digits.length <= 6) customPriceInput = digits
+                                },
+                                label = { Text("Temiz 2. El Piyasa Fiyatı (TL, isteğe bağlı)", color = TextMuted, fontSize = 11.5.sp) },
+                                placeholder = {
+                                    Text(
+                                        "Otomatik: ${valuation.baseReferenceTry}",
+                                        color = TextMuted.copy(alpha = 0.6f),
+                                        fontSize = 12.sp
+                                    )
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = TextPrimary,
+                                    unfocusedTextColor = TextPrimary,
+                                    focusedBorderColor = AccentBlue,
+                                    unfocusedBorderColor = CardBorder
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
 

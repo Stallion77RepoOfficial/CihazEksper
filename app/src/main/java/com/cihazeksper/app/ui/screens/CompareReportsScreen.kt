@@ -47,6 +47,8 @@ fun CompareReportsScreen(
     inspections: List<InspectionWithResults>,
     initialFirstId: Long?,
     initialSecondId: Long?,
+    defaultDiffOnly: Boolean = false,
+    showPriceDelta: Boolean = true,
     onBack: () -> Unit
 ) {
     val formatter = remember { SimpleDateFormat("dd.MM.yy HH:mm", Locale.getDefault()) }
@@ -95,7 +97,9 @@ fun CompareReportsScreen(
 
     var firstId by rememberSaveable(defaultFirst) { mutableLongStateOf(defaultFirst) }
     var secondId by rememberSaveable(defaultSecond) { mutableLongStateOf(defaultSecond) }
-    var testFilterName by rememberSaveable { mutableStateOf(CompareTestFilter.ALL.name) }
+    var testFilterName by rememberSaveable(defaultDiffOnly) {
+        mutableStateOf(if (defaultDiffOnly) CompareTestFilter.DIFF_ONLY.name else CompareTestFilter.ALL.name)
+    }
     val testFilter = remember(testFilterName) { CompareTestFilter.valueOf(testFilterName) }
 
     val reportA = remember(inspections, firstId) {
@@ -261,10 +265,15 @@ fun CompareReportsScreen(
                         leftColor = scoreColor(scoreA),
                         rightColor = scoreColor(scoreB)
                     )
+                    val priceDiff = valA.estimatedMidTry - valB.estimatedMidTry
+                    val leftPrice = DeviceValuationEngine.formatRangeCompact(valA.estimatedMinTry, valA.estimatedMaxTry) +
+                        if (showPriceDelta && priceDiff > 0) " (+${DeviceValuationEngine.formatTry(priceDiff)})" else ""
+                    val rightPrice = DeviceValuationEngine.formatRangeCompact(valB.estimatedMinTry, valB.estimatedMaxTry) +
+                        if (showPriceDelta && priceDiff < 0) " (+${DeviceValuationEngine.formatTry(abs(priceDiff))})" else ""
                     CompareMetricRow(
                         label = "Tahmini Değer",
-                        leftValue = DeviceValuationEngine.formatRangeCompact(valA.estimatedMinTry, valA.estimatedMaxTry),
-                        rightValue = DeviceValuationEngine.formatRangeCompact(valB.estimatedMinTry, valB.estimatedMaxTry),
+                        leftValue = leftPrice,
+                        rightValue = rightPrice,
                         leftColor = if (valA.estimatedMidTry >= valB.estimatedMidTry) AccentGreen else TextPrimary,
                         rightColor = if (valB.estimatedMidTry >= valA.estimatedMidTry) AccentGreen else TextPrimary,
                         mono = true
