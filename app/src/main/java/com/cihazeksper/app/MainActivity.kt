@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModelProvider
+import com.cihazeksper.app.data.export.CertificateBranding
 import com.cihazeksper.app.ui.DashboardScreen
 import com.cihazeksper.app.ui.screens.*
 import com.cihazeksper.app.ui.theme.CihazEksperTheme
@@ -114,8 +115,10 @@ class MainActivity : ComponentActivity() {
                     AppRoute.STRESS_TEST -> StressTestScreen(
                         defaultDurationSec = state.settings.stressDefaultDurationSec,
                         defaultThermalLimitC = state.settings.stressThermalLimitC,
+                        lastTelemetry = state.sessionStressTelemetry,
                         onBack = viewModel::goHome,
                         onResultRecorded = viewModel::recordResult,
+                        onTelemetryRecorded = viewModel::recordStressTelemetry,
                         onNextInFlow = if (state.inQuickFlow) ({
                             viewModel.navigateTo(AppRoute.STORAGE_TEST, quickFlow = true)
                         }) else null
@@ -157,7 +160,13 @@ class MainActivity : ComponentActivity() {
                         saved = state.reportSaved,
                         isSaving = state.isDbBusy,
                         includeValuation = state.settings.reportIncludeValuation,
-                        technicianTag = state.settings.technicianTag,
+                        branding = CertificateBranding(
+                            shopName = state.settings.shopName,
+                            shopContact = state.settings.shopContact,
+                            technicianTag = state.settings.technicianTag,
+                            logoPath = state.settings.shopLogoPath
+                        ),
+                        stressTelemetry = state.sessionStressTelemetry,
                         errorMessage = state.errorMessage,
                         userMessage = state.userMessage,
                         onNotesChanged = viewModel::updateSessionNotes,
@@ -168,6 +177,12 @@ class MainActivity : ComponentActivity() {
 
                     AppRoute.HISTORY -> HistoryScreen(
                         inspections = state.history,
+                        branding = CertificateBranding(
+                            shopName = state.settings.shopName,
+                            shopContact = state.settings.shopContact,
+                            technicianTag = state.settings.technicianTag,
+                            logoPath = state.settings.shopLogoPath
+                        ),
                         errorMessage = state.errorMessage,
                         onDelete = viewModel::deleteHistoryItem,
                         onCompare = { a, b -> viewModel.openCompare(a, b) },
@@ -180,6 +195,7 @@ class MainActivity : ComponentActivity() {
                         initialSecondId = state.compareSecondId,
                         defaultDiffOnly = state.settings.compareDefaultDiffOnly,
                         showPriceDelta = state.settings.compareShowPriceDelta,
+                        shopName = state.settings.shopName,
                         onBack = viewModel::goHome
                     )
 

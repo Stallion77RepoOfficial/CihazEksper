@@ -1,6 +1,12 @@
 package com.cihazeksper.app.data.settings
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.max
 
 enum class OperationMode(val label: String, val shortLabel: String, val description: String) {
     STANDARD(
@@ -23,9 +29,14 @@ data class AppSettings(
     val stressDefaultDurationSec: Int = 30,
     val screenAutoMaxBrightness: Boolean = false,
     val reportIncludeValuation: Boolean = true,
-    val technicianTag: String = ""
+    val technicianTag: String = "",
+    val shopName: String = "",
+    val shopContact: String = "",
+    val shopLogoPath: String = "",
+    val shopLogoVersion: Long = 0L
 ) {
     val isRootMode: Boolean get() = operationMode == OperationMode.ROOT_LIBSU
+    val hasCorporateBranding: Boolean get() = shopName.isNotBlank() || shopLogoPath.isNotBlank()
 }
 
 class AppSettingsRepository(context: Context) {
@@ -45,7 +56,13 @@ class AppSettingsRepository(context: Context) {
             },
             screenAutoMaxBrightness = prefs.getBoolean(KEY_SCREEN_MAX_BRIGHT, false),
             reportIncludeValuation = prefs.getBoolean(KEY_REPORT_VALUATION, true),
-            technicianTag = prefs.getString(KEY_TECH_TAG, "").orEmpty().take(40)
+            technicianTag = prefs.getString(KEY_TECH_TAG, "").orEmpty().take(40),
+            shopName = prefs.getString(KEY_SHOP_NAME, "").orEmpty().take(42),
+            shopContact = prefs.getString(KEY_SHOP_CONTACT, "").orEmpty().take(48),
+            shopLogoPath = prefs.getString(KEY_SHOP_LOGO_PATH, "").orEmpty().let { p ->
+                if (p.isNotBlank() && File(p).exists()) p else ""
+            },
+            shopLogoVersion = prefs.getLong(KEY_SHOP_LOGO_VER, 0L)
         )
     }
 
@@ -59,6 +76,10 @@ class AppSettingsRepository(context: Context) {
             .putBoolean(KEY_SCREEN_MAX_BRIGHT, settings.screenAutoMaxBrightness)
             .putBoolean(KEY_REPORT_VALUATION, settings.reportIncludeValuation)
             .putString(KEY_TECH_TAG, settings.technicianTag.trim().take(40))
+            .putString(KEY_SHOP_NAME, settings.shopName.trim().take(42))
+            .putString(KEY_SHOP_CONTACT, settings.shopContact.trim().take(48))
+            .putString(KEY_SHOP_LOGO_PATH, settings.shopLogoPath)
+            .putLong(KEY_SHOP_LOGO_VER, settings.shopLogoVersion)
             .apply()
     }
 
@@ -72,5 +93,55 @@ class AppSettingsRepository(context: Context) {
         private const val KEY_SCREEN_MAX_BRIGHT = "screen_auto_max_brightness"
         private const val KEY_REPORT_VALUATION = "report_include_valuation"
         private const val KEY_TECH_TAG = "technician_tag"
+        private const val KEY_SHOP_NAME = "shop_name"
+        private const val KEY_SHOP_CONTACT = "shop_contact"
+        private const val KEY_SHOP_LOGO_PATH = "shop_logo_path"
+        private const val KEY_SHOP_LOGO_VER = "shop_logo_version"
+
+        fun importShopLogo(context: Context, uri: Uri): Result<String> {
+            return runCatching {
+                val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, boundsOpts)
+                } ?: error("Görsel okunamadı")
+
+                val maxDim = max(boundsOpts.outWidth, boundsOpts.outHeight).coerceAtLeast(1)
+                var sample = 1
+                while (maxDim / sample > 512) {
+                    sample *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, decodeOpts)
+                } ?: error("Görsel çözümlenemedi")
+
+                val targetMax = 256f
+                val scale = (targetMax / max(decoded.width, decoded.height).coerceAtLeast(1)).coerceAtMost(1f)
+                val finalBmp = if (scale < 1f) {
+                    val w = (decoded.width * scale).toInt().coerceAtLeast(1)
+                    val h = (decoded.height * scale).toInt().coerceAtLeast(1)
+                    Bitmap.createScaledBitmap(decoded, w, h, true).also {
+                        if (it !== decoded) decoded.recycle()
+                    }
+                } else {
+                    decoded
+                }
+
+                val outFile = File(context.applicationContext.filesDir, "shop_logo.png")
+                FileOutputStream(outFile).use { fos ->
+                    finalBmp.compress(Bitmap.CompressFormat.PNG, 95, fos)
+                    fos.flush()
+                }
+                finalBmp.recycle()
+                outFile.absolutePath
+            }
+        }
+
+        fun removeShopLogo(context: Context) {
+            runCatching {
+                val outFile = File(context.applicationContext.filesDir, "shop_logo.png")
+                if (outFile.exists()) outFile.delete()
+            }
+        }
     }
 }

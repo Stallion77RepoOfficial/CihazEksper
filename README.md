@@ -1,21 +1,23 @@
 # CihazEksper — İkinci El Telefon Donanım ve Sensör Ekspertizi
 
-**Paket Adı:** `com.cihazeksper` | **Güncel Sürüm:** `0.3.3` (`versionCode = 5`) | **Min SDK:** Android 8.0 (API 26) | **Hedef SDK:** Android 16 (API 36)
+**Paket Adı:** `com.cihazeksper` | **Güncel Sürüm:** `0.3.8` (`versionCode = 10`) | **Min SDK:** Android 8.0 (API 26) | **Hedef SDK:** Android 16 (API 36)
 
 ## Problem Tanımı
-İkinci el telefon satın alan kullanıcılar, alım anında ekrandaki ölü piksel ve dokunmatik kör noktalarını, bozuk sensörleri, yüksek yük altında ısınma/performans düşüşünü ve IMEI durumunu hızlıca test edemedikleri için arızalı cihaz alarak maddi zarara uğramaktadır. Satıcılar ve bireysel kullanıcılar da cihazlarının donanım sağlığını internet gerektirmeden tek ekranda kanıtlayacak güvenilir bir ekspertiz aracına ihtiyaç duymaktadır.
+İkinci el telefon satın alan kullanıcılar, alım anında ekrandaki ölü piksel ve dokunmatik kör noktalarını, bozuk sensörleri, yüksek yük altında ısınma/kısma sorununu ve cihaz bileşen geçmişini hızlıca test edemedikleri için arızalı cihaz alarak maddi zarara uğramaktadır. Satıcılar ve telefon esnafı da cihazlarının donanım sağlığını internet gerektirmeden doğrulanabilir bir sertifikayla kanıtlayacak güvenilir bir ekspertiz aracına ihtiyaç duymaktadır.
 
-## Özellikler (`v0.3.3`)
+## Özellikler (`v0.3.8`)
 - **Başlangıç Donanım Envanteri:** 24 donanım bileşeninin (`Var` / `Yok`) açılışta taranması ve sistem özeti (`ABI`, RAM, depolama, ekran Hz).
-- **Ekran ve Dokunmatik:** Ayarlanabilir dokunmatik ızgara (`5x8`, `6x9`, `8x12`), çoklu dokunma (`2/3/5` parmak), 6 renk tam ekran ölü piksel ve parlaklık kontrolü (`rememberSaveable` ile döndürme/katlama korumalı).
+- **Ekran ve Dokunmatik:** Ayarlanabilir dokunmatik ızgara (`5x8`, `6x9`, `8x12`, `%100` tam hücre doğrulaması), çoklu dokunma (`2/3/5` parmak), 6 renk tam ekran ölü piksel ve parlaklık kontrolü (`rememberSaveable` ile döndürme/katlama korumalı).
 - **Batarya ve Şarj:** Otomatik kablolu soket tak-çıkar doğrulaması, kablosuz şarj algılama, canlı voltaj (`mV`), akım (`mA`), güç (`W`), kalan yük (`mAh`) ve canlı sıcaklık eğrisi.
 - **Ses ve Titreşim:** Ayarlanabilir süreli mikrofon RMS testi (`Dispatchers.IO`), hoparlör akustik loopback (`440/1000/2000 Hz`), canlı 3.5 mm / USB-C kulaklık jack algılama (`AudioDeviceCallback`) ve ivmeölçer doğrulamalı titreşim testi.
 - **Tüm Donanım Sensörleri:** İvmeölçer, jiroskop, manyetometre, yakınlık (wake-up destekli), ortam ışığı, barometre, dönüş vektörü ve adım sayar.
-- **Tam Ekran 3B Stres Testi:** OpenGL ES 3B sahne (`Gpu3DStressRenderer`), ayarlanabilir süre (`15–120 sn / Süresiz`), 3B yoğunluk (`Düşük–Ultra`), çok çekirdekli CPU throttling, RAM bant genişliği ve termal güvenlik limiti.
-- **Depolama Hız Testi:** Ayarlanabilir boyutla (`32–256 MB`) `fsync` sıralı yazma, veri bütünlüklü sıralı okuma ve rastgele 4K `IOPS` ölçümü.
-- **Biyometrik, Kamera ve Tuşlar:** Parmak izi / yüz tanıma (`BiometricPrompt`), Camera2 sensör taraması + ayarlanabilir flaş süresi ve fiziksel Ses Açma / Kısma tuş yakalama.
-- **Bağlantı, Konum ve IMEI:** Wi-Fi (2.4/5/6 GHz), Hücresel/SIM, Bluetooth/BLE, NFC, ayarlanabilir süreli GPS/GNSS kilidi, yerel 15 haneli IMEI Luhn kontrolü, `*#06#` ve çevrimdışı korumalı BTK yönlendirmesi.
-- **Çevrimdışı Rapor, Geçmiş ve Paylaşım:** 0–100 Sağlık Skoru, ekspertiz notu, yerel SQLite arşivi (`cihaz_eksper.db`), arama/skor filtresi, silme onayı, metin paylaşımı, pano kopyalama ve TXT dışa aktarma.
+- **Tam Ekran 3B Stres ve Termal Kısma Eğrisi:** OpenGL ES 3B sahne (`Gpu3DStressRenderer`), ayarlanabilir süre (`15–120 sn / Süresiz`), 3B yoğunluk (`Düşük–Ultra`), çok çekirdekli CPU yükü, RAM bant genişliği, termal güvenlik limiti (`42–48 °C`), canlı HUD sparkline ve zamana bağlı **Sıcaklık ↔ FPS / Kısma Korelasyon Grafiği** (kısma başlangıç sıcaklığı ve saniyesi işaretli).
+- **Depolama Hız Testi:** Ayarlanabilir boyutla (`32–256 MB`) `fsync` sıralı yazma, veri bütünlüklü sıralı okuma ve rastgele 4K `IOPS` ölçümü (geçici test dosyası `finally` bloğunda silinir).
+- **Biyometrik, Kamera ve Tuşlar:** Canlı `BiometricPrompt` parmak izi / yüz tanıma eşleşme doğrulaması (`BIOMETRIC_STRONG | BIOMETRIC_WEAK`, süre ölçümü), Camera2 sensör taraması + ayarlanabilir flaş süresi ve fiziksel Ses Açma / Kısma tuş yakalama.
+- **Bağlantılar ve NFC:** Wi-Fi (2.4/5/6 GHz), Hücresel/SIM, Bluetooth/BLE, canlı **NFC kart/etiket okuma** (`enableReaderMode` Tag UID + teknoloji) ve ayarlanabilir süreli GPS/GNSS kilidi.
+- **Kurumsal PDF + QR Sertifika (Esnaf Pro) ve Değerleme:** Ağırlıklı modül puanı, parça bazlı piyasa değer tahmini, galeriden dükkan logosu + firma başlığı/iletişim/teknisyen imzası, SHA-256 sertifika kimliği (`CE-XXXXXXXXXXXX`), taranabilir ZXing QR kod ve PDF içi vektörel termal kısma grafiği.
+- **İkili ve Toplu Cihaz Kıyaslama:** Yerel SQLite (`cihaz_eksper.db`) geçmişinden 2 cihazı yan yana kıyaslama veya tüm kayıtlı cihazları skor, tahmini değer, sıcaklık artışı (`Δ°C`) ve tarihe göre tek tabloda sıralayıp paylaşma.
+- **Opsiyonel Derin Servis Modu (Salt-Okunur Root / `libsu`):** Varsayılan kapalı, Ayarlar'dan açıldığında 12 bağımsız modülde pil döngüsü/SOH/CISD, Knox/Bootloader/AVB, UFS NAND ömrü, SoC/termal bölgeler, otomatik IMEI 1/2 + modem, panel/kamera ID + dmesg, güç/wakelock, LPDDR/PSI/panic, RF çipler, iç konnektör/menteşe, USB-C sıvı algılama/PD 3.0 ve sistem/şifreleme/amfi denetimi.
 
 ## Kişisel Teknik Kısıt
 - **Canlı Donanım Sensörleri ve %100 Çevrimdışı (Offline) Çalışma:** Uygulama `INTERNET` izni istemez. Tüm donanım testleri doğrudan Android donanım servisleri (`SensorManager`, `BatteryManager`, `AudioRecord`, `CameraManager`, `OpenGL ES`, `StatFs`, `BiometricPrompt`) üzerinden çalışır ve sonuçlar cihaz içi SQLite veritabanında saklanır.

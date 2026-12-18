@@ -8,6 +8,7 @@ import com.cihazeksper.app.data.local.InspectionDatabaseHelper
 import com.cihazeksper.app.data.model.DeviceSnapshot
 import com.cihazeksper.app.data.model.Inspection
 import com.cihazeksper.app.data.model.InspectionWithResults
+import com.cihazeksper.app.data.model.StressTelemetrySummary
 import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
@@ -65,7 +66,8 @@ data class InspectionUiState(
     val settings: AppSettings = AppSettings(),
     val rootAudit: FullRootAuditBundle = FullRootAuditBundle(),
     val isRootBusy: Boolean = false,
-    val rootInitialSection: RootSection = RootSection.BATTERY
+    val rootInitialSection: RootSection = RootSection.BATTERY,
+    val sessionStressTelemetry: StressTelemetrySummary? = null
 ) {
     val categoryStatuses: Map<TestCategory, TestStatus>
         get() = sessionResults
@@ -295,6 +297,10 @@ class InspectionViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(sessionNotes = notes.take(240), reportSaved = false) }
     }
 
+    fun recordStressTelemetry(summary: StressTelemetrySummary) {
+        _uiState.update { it.copy(sessionStressTelemetry = summary) }
+    }
+
     fun resetSession() {
         val snap = DeviceInfoProvider.readSnapshot(getApplication())
         _uiState.update {
@@ -303,6 +309,7 @@ class InspectionViewModel(application: Application) : AndroidViewModel(applicati
                 sessionStartTempC = snap.batteryTempC,
                 sessionResults = emptyList(),
                 rootAudit = it.rootAudit.clearResults(),
+                sessionStressTelemetry = null,
                 imeiStatus = "Yalnızca Root modunda",
                 sessionNotes = "",
                 reportSaved = false,

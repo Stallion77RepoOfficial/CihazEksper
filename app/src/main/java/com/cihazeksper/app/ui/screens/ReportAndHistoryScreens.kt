@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cihazeksper.app.data.export.CertificateBranding
 import com.cihazeksper.app.data.export.GeneratedCertificate
 import com.cihazeksper.app.data.export.PdfCertificateGenerator
 import com.cihazeksper.app.data.export.ReportExporter
@@ -81,7 +82,8 @@ fun ReportSummaryScreen(
     saved: Boolean,
     isSaving: Boolean,
     includeValuation: Boolean = true,
-    technicianTag: String = "",
+    branding: CertificateBranding = CertificateBranding(),
+    stressTelemetry: StressTelemetrySummary? = null,
     errorMessage: String?,
     userMessage: String?,
     onNotesChanged: (String) -> Unit,
@@ -114,14 +116,12 @@ fun ReportSummaryScreen(
     var pendingPdfBytes by remember { mutableStateOf<ByteArray?>(null) }
     var qrPreviewCert by remember { mutableStateOf<GeneratedCertificate?>(null) }
 
-    val effectiveNotes = remember(notes, technicianTag) {
-        val t = technicianTag.trim()
-        val n = notes.trim()
-        when {
-            t.isNotEmpty() && n.isNotEmpty() -> "Teknisyen: $t | $n"
-            t.isNotEmpty() -> "Teknisyen: $t"
-            else -> n
-        }
+    val effectiveNotes = remember(notes, branding) {
+        val parts = mutableListOf<String>()
+        branding.shopName.trim().takeIf { it.isNotEmpty() }?.let { parts += it }
+        branding.technicianTag.trim().takeIf { it.isNotEmpty() }?.let { parts += "Teknisyen: $it" }
+        notes.trim().takeIf { it.isNotEmpty() }?.let { parts += it }
+        parts.joinToString(" | ")
     }
 
     val reportText = remember(snapshot, score, sessionStartTempC, imeiStatus, effectiveNotes, results) {
@@ -163,7 +163,9 @@ fun ReportSummaryScreen(
                         imeiStatus = imeiStatus,
                         notes = effectiveNotes,
                         results = results,
-                        valuation = valuation
+                        valuation = valuation,
+                        branding = branding,
+                        stressTelemetry = stressTelemetry
                     )
                     PdfCertificateGenerator.generate(input)
                 }
@@ -182,7 +184,15 @@ fun ReportSummaryScreen(
             containerColor = CardBg,
             title = {
                 Column {
-                    Text("QR Güven Belgesi", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (branding.isCorporate) "Kurumsal QR Sertifika" else "QR Güven Belgesi",
+                        color = TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (branding.shopName.isNotBlank()) {
+                        Text(branding.shopName.trim(), color = TextMuted, fontSize = 12.sp)
+                    }
                     Text(cert.verificationCode, color = AccentBlue, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                 }
             },
@@ -345,12 +355,23 @@ fun ReportSummaryScreen(
                             if (valuation.deductions.isNotEmpty()) {
                                 HorizontalDivider(color = CardBorder)
                                 valuation.deductions.forEach { d ->
-                                    KeyValueRow(
-                                        "${d.category.displayName} (${d.reason})",
-                                        "-${DeviceValuationEngine.formatTry(d.deductionTry)} (-%${d.deductionPct})",
-                                        valueColor = AccentAmber,
-                                        mono = true
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                            Text(d.category.displayName, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                            Text(d.reason, color = TextMuted, fontSize = 11.sp)
+                                        }
+                                        Text(
+                                            text = "-${DeviceValuationEngine.formatTry(d.deductionTry)} · -%${d.deductionPct}",
+                                            color = AccentAmber,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
                                 }
                             }
 
@@ -580,6 +601,7 @@ fun ReportSummaryScreen(
 @Composable
 fun HistoryScreen(
     inspections: List<InspectionWithResults>,
+    branding: CertificateBranding = CertificateBranding(),
     errorMessage: String? = null,
     onDelete: (Long) -> Unit,
     onCompare: (Long, Long) -> Unit,
@@ -784,7 +806,7 @@ fun HistoryScreen(
                                                 scope.launch {
                                                     val certRes = withContext(Dispatchers.Default) {
                                                         runCatching {
-                                                            val input = PdfCertificateGenerator.fromSavedInspection(item, valEst)
+                                                            val input = PdfCertificateGenerator.fromSavedInspection(item, valEst, branding)
                                                             PdfCertificateGenerator.generate(input)
                                                         }
                                                     }

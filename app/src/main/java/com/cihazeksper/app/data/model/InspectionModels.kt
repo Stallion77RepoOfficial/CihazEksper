@@ -73,3 +73,26 @@ data class DeviceSnapshot(
     val networkLabel: String = "Çevrimdışı",
     val capabilities: List<HardwareCapability> = emptyList()
 )
+
+data class StressSample(
+    val elapsedSec: Int,
+    val tempC: Float,
+    val fps: Int,
+    val cpuKops: Int,
+    val throttlingPct: Float
+)
+
+data class StressTelemetrySummary(
+    val samples: List<StressSample> = emptyList(),
+    val throttlingOnsetSec: Int? = null,
+    val throttlingOnsetTempC: Float? = null,
+    val startTempC: Float = 0f,
+    val peakTempC: Float = 0f,
+    val endTempC: Float = 0f,
+    val peakThrottlingPct: Float = 0f,
+    val avgFps: Int = 0,
+    val minFps: Int = 0,
+    val gpuRenderer: String = "",
+    val gpuEnabled: Boolean = true,
+    val cpuEnabled: Boolean = true
+)

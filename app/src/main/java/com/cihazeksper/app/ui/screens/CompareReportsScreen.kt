@@ -5,9 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,19 +17,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cihazeksper.app.data.export.ReportExporter
 import com.cihazeksper.app.data.model.InspectionWithResults
 import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
 import com.cihazeksper.app.data.valuation.DeviceValuationEngine
+import com.cihazeksper.app.data.valuation.DeviceValuationReport
 import com.cihazeksper.app.ui.components.DiagnosticTopBar
 import com.cihazeksper.app.ui.components.FlatCard
+import com.cihazeksper.app.ui.components.KeyValueRow
 import com.cihazeksper.app.ui.components.OptionRow
 import com.cihazeksper.app.ui.components.SectionLabel
 import com.cihazeksper.app.ui.components.statusColorClean
@@ -42,6 +48,27 @@ private enum class CompareTestFilter(val label: String) {
     DIFF_ONLY("Sadece Farklar")
 }
 
+private enum class CompareViewMode(val label: String) {
+    SIDE_BY_SIDE("İkili Kıyaslama"),
+    BATCH("Toplu Kıyaslama")
+}
+
+private enum class BatchSortBy(val label: String) {
+    SCORE("Skor"),
+    VALUE("Değer"),
+    COOLEST("En Serin"),
+    NEWEST("Tarih")
+}
+
+private data class BatchRow(
+    val item: InspectionWithResults,
+    val valuation: DeviceValuationReport,
+    val deltaTempC: Float,
+    val passCount: Int,
+    val warnCount: Int,
+    val failCount: Int
+)
+
 @Composable
 fun CompareReportsScreen(
     inspections: List<InspectionWithResults>,
@@ -49,8 +76,10 @@ fun CompareReportsScreen(
     initialSecondId: Long?,
     defaultDiffOnly: Boolean = false,
     showPriceDelta: Boolean = true,
+    shopName: String = "",
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val formatter = remember { SimpleDateFormat("dd.MM.yy HH:mm", Locale.getDefault()) }
 
     if (inspections.size < 2) {
@@ -97,10 +126,33 @@ fun CompareReportsScreen(
 
     var firstId by rememberSaveable(defaultFirst) { mutableLongStateOf(defaultFirst) }
     var secondId by rememberSaveable(defaultSecond) { mutableLongStateOf(defaultSecond) }
+    var viewModeName by rememberSaveable { mutableStateOf(CompareViewMode.SIDE_BY_SIDE.name) }
+    val viewMode = remember(viewModeName) { CompareViewMode.valueOf(viewModeName) }
+    var batchSortName by rememberSaveable { mutableStateOf(BatchSortBy.SCORE.name) }
+    val batchSort = remember(batchSortName) { BatchSortBy.valueOf(batchSortName) }
     var testFilterName by rememberSaveable(defaultDiffOnly) {
         mutableStateOf(if (defaultDiffOnly) CompareTestFilter.DIFF_ONLY.name else CompareTestFilter.ALL.name)
     }
     val testFilter = remember(testFilterName) { CompareTestFilter.valueOf(testFilterName) }
+
+    val batchRows = remember(inspections, batchSort) {
+        val mapped = inspections.map { item ->
+            BatchRow(
+                item = item,
+                valuation = DeviceValuationEngine.evaluateSaved(item),
+                deltaTempC = item.inspection.batteryTempEndC - item.inspection.batteryTempStartC,
+                passCount = item.results.count { it.status == TestStatus.PASS },
+                warnCount = item.results.count { it.status == TestStatus.WARN },
+                failCount = item.results.count { it.status == TestStatus.FAIL }
+            )
+        }
+        when (batchSort) {
+            BatchSortBy.SCORE -> mapped.sortedWith(compareByDescending<BatchRow> { it.item.inspection.healthScore }.thenBy { it.failCount })
+            BatchSortBy.VALUE -> mapped.sortedByDescending { it.valuation.estimatedMidTry }
+            BatchSortBy.COOLEST -> mapped.sortedBy { it.deltaTempC }
+            BatchSortBy.NEWEST -> mapped.sortedByDescending { it.item.inspection.createdAtEpochMs }
+        }
+    }
 
     val reportA = remember(inspections, firstId) {
         inspections.firstOrNull { it.inspection.id == firstId } ?: inspections[0]
@@ -182,21 +234,237 @@ fun CompareReportsScreen(
             item {
                 DiagnosticTopBar(
                     title = "Rapor Karşılaştırma",
-                    subtitle = "Kayıtlı iki ekspertiz raporu yan yana",
+                    subtitle = if (viewMode == CompareViewMode.BATCH) {
+                        "${inspections.size} cihaz toplu sıralama"
+                    } else {
+                        "Kayıtlı iki ekspertiz raporu yan yana"
+                    },
                     onBack = onBack,
                     trailing = {
-                        IconButton(
-                            onClick = {
-                                val oldA = firstId
-                                firstId = secondId
-                                secondId = oldA
+                        if (viewMode == CompareViewMode.SIDE_BY_SIDE) {
+                            IconButton(
+                                onClick = {
+                                    val oldA = firstId
+                                    firstId = secondId
+                                    secondId = oldA
+                                }
+                            ) {
+                                Icon(Icons.Default.SwapHoriz, contentDescription = "Yer Değiştir", tint = AccentBlue)
                             }
-                        ) {
-                            Icon(Icons.Default.SwapHoriz, contentDescription = "Yer Değiştir", tint = AccentBlue)
                         }
                     }
                 )
             }
+
+            // Ikili / Toplu kiyaslama secici
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CompareViewMode.entries.forEach { mode ->
+                        val selected = mode == viewMode
+                        val label = if (mode == CompareViewMode.BATCH) {
+                            "${mode.label} (${inspections.size})"
+                        } else {
+                            mode.label
+                        }
+                        Surface(
+                            onClick = { viewModeName = mode.name },
+                            color = if (selected) AccentBlue.copy(alpha = 0.16f) else CardBg,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, if (selected) AccentBlue else CardBorder),
+                            modifier = Modifier.weight(1f).height(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) AccentBlue else TextMuted,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (viewMode == CompareViewMode.BATCH) {
+                item {
+                    val avgScore = batchRows.map { it.item.inspection.healthScore }.average().toInt()
+                    val totalMin = batchRows.sumOf { it.valuation.estimatedMinTry }
+                    val totalMax = batchRows.sumOf { it.valuation.estimatedMaxTry }
+                    val leader = batchRows.first()
+
+                    FlatCard(borderColor = AccentBlue.copy(alpha = 0.65f)) {
+                        SectionLabel("Toplu Cihaz Özeti")
+                        KeyValueRow("Karşılaştırılan Cihaz", "${batchRows.size} kayıt", AccentBlue, mono = true)
+                        KeyValueRow("Ortalama Sağlık Skoru", "$avgScore/100", scoreColor(avgScore), mono = true)
+                        KeyValueRow(
+                            "Öne Çıkan Cihaz",
+                            "${leader.item.inspection.deviceModel} · ${leader.item.inspection.healthScore}/100",
+                            AccentGreen
+                        )
+                        KeyValueRow(
+                            "Toplam Tahmini Değer",
+                            DeviceValuationEngine.formatRangeCompact(totalMin, totalMax),
+                            TextPrimary,
+                            mono = true
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val header = shopName.trim().ifBlank { "CihazEksper" }
+                                val summaryText = buildString {
+                                    appendLine("$header — Toplu Cihaz Kıyaslama Özeti (${batchRows.size} cihaz)")
+                                    appendLine("Ortalama Skor: $avgScore/100 | Toplam Tahmini Değer: ${DeviceValuationEngine.formatRangeCompact(totalMin, totalMax)}")
+                                    appendLine()
+                                    batchRows.forEachIndexed { idx, row ->
+                                        val ins = row.item.inspection
+                                        val price = DeviceValuationEngine.formatRangeCompact(row.valuation.estimatedMinTry, row.valuation.estimatedMaxTry)
+                                        appendLine(
+                                            String.format(
+                                                Locale.US,
+                                                "#%d %s | Skor: %d/100 (%s) | Değer: %s | Test: %dG/%dU/%dK | Pil Δ: %+.1f C | %s",
+                                                idx + 1,
+                                                ins.deviceModel,
+                                                ins.healthScore,
+                                                row.valuation.conditionLabel,
+                                                price,
+                                                row.passCount,
+                                                row.warnCount,
+                                                row.failCount,
+                                                row.deltaTempC,
+                                                formatter.format(Date(ins.createdAtEpochMs))
+                                            )
+                                        )
+                                    }
+                                }.trim()
+                                ReportExporter.shareText(context, summaryText, "$header Toplu Cihaz Kıyaslama")
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, AccentBlue),
+                            modifier = Modifier.fillMaxWidth().height(38.dp)
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, tint = AccentBlue, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Toplu Özeti Paylaş", color = AccentBlue, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                item {
+                    OptionRow(
+                        label = "Sıralama Ölçütü",
+                        options = BatchSortBy.entries.map { it.name to it.label },
+                        selected = batchSortName,
+                        onSelect = { batchSortName = it }
+                    )
+                }
+
+                itemsIndexed(batchRows, key = { _, row -> row.item.inspection.id }) { idx, row ->
+                    val ins = row.item.inspection
+                    val scCol = scoreColor(ins.healthScore)
+                    val leaderId = batchRows.first().item.inspection.id
+                    val fallbackSecondId = batchRows.getOrNull(1)?.item?.inspection?.id ?: leaderId
+
+                    FlatCard(borderColor = if (idx == 0) AccentGreen.copy(alpha = 0.7f) else CardBorder) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(
+                                    color = if (idx == 0) AccentGreen.copy(alpha = 0.16f) else SurfaceElevated,
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = BorderStroke(1.dp, if (idx == 0) AccentGreen else CardBorder)
+                                ) {
+                                    Text(
+                                        text = "#${idx + 1}",
+                                        color = if (idx == 0) AccentGreen else TextMuted,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = ins.deviceModel,
+                                        color = TextPrimary,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${formatter.format(Date(ins.createdAtEpochMs))} · ${row.item.results.size} test",
+                                        color = TextMuted,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "${ins.healthScore}/100",
+                                color = scCol,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+
+                        HorizontalDivider(color = CardBorder)
+                        KeyValueRow(
+                            "Tahmini Değer",
+                            DeviceValuationEngine.formatRangeCompact(row.valuation.estimatedMinTry, row.valuation.estimatedMaxTry),
+                            AccentGreen,
+                            mono = true
+                        )
+                        KeyValueRow(
+                            "Geçti / Uyarı / Kaldı",
+                            "${row.passCount} / ${row.warnCount} / ${row.failCount}",
+                            if (row.failCount == 0) AccentGreen else AccentRed,
+                            mono = true
+                        )
+                        KeyValueRow(
+                            "Pil Sıcaklık Artışı",
+                            String.format(Locale.US, "%+.1f C", row.deltaTempC),
+                            if (row.deltaTempC <= 5f) AccentGreen else AccentAmber,
+                            mono = true
+                        )
+                        if (ins.notes.isNotBlank()) {
+                            KeyValueRow("Not", ins.notes, TextMuted)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (ins.id == leaderId) {
+                                    firstId = leaderId
+                                    secondId = fallbackSecondId
+                                } else {
+                                    firstId = leaderId
+                                    secondId = ins.id
+                                }
+                                viewModeName = CompareViewMode.SIDE_BY_SIDE.name
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, CardBorder),
+                            modifier = Modifier.fillMaxWidth().height(36.dp)
+                        ) {
+                            Text(
+                                text = if (idx == 0) "#2 ile Yan Yana Kıyasla" else "#1 ile Yan Yana Kıyasla",
+                                color = AccentBlue,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            } else {
 
             // Cihaz A / Cihaz B seciciler
             item {
@@ -433,6 +701,7 @@ fun CompareReportsScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

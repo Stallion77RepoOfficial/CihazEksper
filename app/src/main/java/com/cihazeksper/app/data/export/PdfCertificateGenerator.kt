@@ -3,9 +3,12 @@ package com.cihazeksper.app.data.export
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
@@ -13,6 +16,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.cihazeksper.app.data.model.DeviceSnapshot
 import com.cihazeksper.app.data.model.InspectionWithResults
+import com.cihazeksper.app.data.model.StressTelemetrySummary
 import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
 import com.cihazeksper.app.data.valuation.DeviceValuationEngine
@@ -29,6 +33,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+data class CertificateBranding(
+    val shopName: String = "",
+    val shopContact: String = "",
+    val technicianTag: String = "",
+    val logoPath: String = ""
+) {
+    val isCorporate: Boolean get() = shopName.isNotBlank() || logoPath.isNotBlank()
+}
+
 data class CertificateInput(
     val deviceModel: String,
     val androidVersion: String,
@@ -39,7 +52,9 @@ data class CertificateInput(
     val imeiStatus: String,
     val notes: String,
     val results: List<TestResult>,
-    val valuation: DeviceValuationReport
+    val valuation: DeviceValuationReport,
+    val branding: CertificateBranding = CertificateBranding(),
+    val stressTelemetry: StressTelemetrySummary? = null
 )
 
 data class GeneratedCertificate(
@@ -61,7 +76,9 @@ object PdfCertificateGenerator {
         imeiStatus: String,
         notes: String,
         results: List<TestResult>,
-        valuation: DeviceValuationReport
+        valuation: DeviceValuationReport,
+        branding: CertificateBranding = CertificateBranding(),
+        stressTelemetry: StressTelemetrySummary? = null
     ): CertificateInput = CertificateInput(
         deviceModel = snapshot.deviceModel,
         androidVersion = snapshot.androidVersion,
@@ -72,25 +89,29 @@ object PdfCertificateGenerator {
         imeiStatus = imeiStatus,
         notes = notes.trim(),
         results = results,
-        valuation = valuation
+        valuation = valuation,
+        branding = branding,
+        stressTelemetry = stressTelemetry
     )
 
     fun fromSavedInspection(
         item: InspectionWithResults,
-        valuation: DeviceValuationReport
+        valuation: DeviceValuationReport,
+        branding: CertificateBranding = CertificateBranding()
     ): CertificateInput {
         val ins = item.inspection
         return CertificateInput(
             deviceModel = ins.deviceModel,
             androidVersion = ins.androidVersion,
-            hardwareSummary = "Cihaz içi SQLite kaydı (${item.results.size} test)",
+            hardwareSummary = "Cihaz içi SQLite kaydı, ${item.results.size} test",
             createdAtMs = ins.createdAtEpochMs,
             batteryTempStartC = ins.batteryTempStartC,
             batteryTempEndC = ins.batteryTempEndC,
             imeiStatus = ins.imeiStatus,
             notes = ins.notes.trim(),
             results = item.results,
-            valuation = valuation
+            valuation = valuation,
+            branding = branding
         )
     }
 
@@ -100,6 +121,8 @@ object PdfCertificateGenerator {
             append(input.createdAtMs).append('|')
             append(input.valuation.weightedScore).append('|')
             append(input.imeiStatus).append('|')
+            append(input.branding.shopName.trim()).append('|')
+            append(input.branding.technicianTag.trim()).append('|')
             input.results.forEach { r ->
                 append(r.testName).append(':').append(r.status.name).append(';')
             }
@@ -117,14 +140,27 @@ object PdfCertificateGenerator {
         val valRange = "${DeviceValuationEngine.formatTry(input.valuation.estimatedMinTry)} - ${DeviceValuationEngine.formatTry(input.valuation.estimatedMaxTry)}"
 
         return buildString {
-            appendLine("CIHAZEKSPER GUVEN BELGESI")
-            appendLine("Kod: $code")
+            appendLine(if (input.branding.isCorporate) "CIHAZEKSPER KURUMSAL SERTIFIKA" else "CIHAZEKSPER GUVEN BELGESI")
+            appendLine("Sertifika: $code")
+            if (input.branding.shopName.isNotBlank()) {
+                appendLine("Servis: ${input.branding.shopName.trim()}")
+            }
+            if (input.branding.shopContact.isNotBlank()) {
+                appendLine("Iletisim: ${input.branding.shopContact.trim()}")
+            }
+            if (input.branding.technicianTag.isNotBlank()) {
+                appendLine("Teknisyen: ${input.branding.technicianTag.trim()}")
+            }
             appendLine("Tarih: $dateStr")
             appendLine("Cihaz: ${input.deviceModel}")
             appendLine("Skor: ${input.valuation.weightedScore}/100 (${input.valuation.conditionLabel})")
             appendLine("Deger: $valRange")
             appendLine("Test: $pass Gecti / $warn Uyari / $fail Kaldi")
             appendLine(String.format(Locale.US, "Pil: %.1f->%.1f C", input.batteryTempStartC, input.batteryTempEndC))
+            input.stressTelemetry?.let { st ->
+                val onset = st.throttlingOnsetTempC?.let { String.format(Locale.US, "Kisma %.1f C", it) } ?: "Kisma yok"
+                appendLine(String.format(Locale.US, "Stres: Tepe %.1f C, %s", st.peakTempC, onset))
+            }
             append("IMEI: ${input.imeiStatus}")
         }
     }
@@ -248,11 +284,13 @@ object PdfCertificateGenerator {
         var page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
         var c: Canvas = page.canvas
 
+        val footerBrand = input.branding.shopName.trim().ifBlank { "CihazEksper" }
+
         fun drawFooter(canvas: Canvas, num: Int) {
             val lineY = PAGE_H - 34f
             canvas.drawLine(MARGIN, lineY, PAGE_W - MARGIN, lineY, borderPaint)
             canvas.drawText(
-                "CihazEksper (com.cihazeksper) — Çevrimdışı Donanım Güven Belgesi | Doğrulama: $code",
+                "$footerBrand — Çevrimdışı Donanım Sertifikası | Kimlik: $code",
                 MARGIN,
                 PAGE_H - 20f,
                 mutedPaint
@@ -261,25 +299,78 @@ object PdfCertificateGenerator {
             canvas.drawText(pText, PAGE_W - MARGIN - mutedPaint.measureText(pText), PAGE_H - 20f, mutedPaint)
         }
 
-        // ===== UST BANNER + QR KOD =====
-        val headerH = 122f
+        // ===== UST BANNER + DUKKAN LOGOSU + QR KOD =====
+        val headerH = 132f
         c.drawRect(0f, 0f, PAGE_W.toFloat(), headerH, darkBg)
-        c.drawText("CihazEksper", MARGIN, 36f, titlePaint)
-        c.drawText("İkinci El Telefon Donanım Ekspertiz Güven Belgesi", MARGIN, 53f, subHeaderPaint)
-        c.drawText("Doğrulama Kodu: $code", MARGIN, 75f, subHeaderPaint.apply { color = Color.parseColor("#60A5FA") })
+
+        val shopLogoBmp = input.branding.logoPath.takeIf { it.isNotBlank() && File(it).exists() }?.let { path ->
+            runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+        }
+
+        var textLeft = MARGIN
+        if (shopLogoBmp != null) {
+            val logoBoxSize = 68f
+            val logoBoxTop = 28f
+            val logoBox = RectF(MARGIN, logoBoxTop, MARGIN + logoBoxSize, logoBoxTop + logoBoxSize)
+            c.drawRoundRect(logoBox, 8f, 8f, Paint().apply { color = Color.WHITE })
+            val pad = 5f
+            val innerW = logoBoxSize - pad * 2
+            val innerH = logoBoxSize - pad * 2
+            val aspect = shopLogoBmp.width.toFloat() / shopLogoBmp.height.coerceAtLeast(1).toFloat()
+            val drawW: Float
+            val drawH: Float
+            if (aspect >= 1f) {
+                drawW = innerW
+                drawH = innerW / aspect
+            } else {
+                drawH = innerH
+                drawW = innerH * aspect
+            }
+            val dstLeft = MARGIN + pad + (innerW - drawW) / 2f
+            val dstTop = logoBoxTop + pad + (innerH - drawH) / 2f
+            c.drawBitmap(shopLogoBmp, null, RectF(dstLeft, dstTop, dstLeft + drawW, dstTop + drawH), null)
+            shopLogoBmp.recycle()
+            textLeft = MARGIN + logoBoxSize + 14f
+        }
+
+        val headerTitle = input.branding.shopName.trim().ifBlank { "CihazEksper" }
+        val headerSubtitle = if (input.branding.isCorporate) {
+            "CihazEksper Kurumsal Donanım Sertifikası"
+        } else {
+            "İkinci El Telefon Donanım Ekspertiz Belgesi"
+        }
+        val maxTitleChars = if (shopLogoBmp != null) 28 else 36
+        c.drawText(trimText(headerTitle, maxTitleChars), textLeft, 34f, titlePaint)
         subHeaderPaint.color = Color.parseColor("#CBD5E1")
-        c.drawText("Belge Tarihi: $dateStr", MARGIN, 91f, subHeaderPaint)
-        c.drawText("Cihaz: ${input.deviceModel} (${input.androidVersion})", MARGIN, 107f, subHeaderPaint)
+        c.drawText(headerSubtitle, textLeft, 50f, subHeaderPaint)
+
+        val contactLine = listOfNotNull(
+            input.branding.shopContact.trim().takeIf { it.isNotEmpty() },
+            input.branding.technicianTag.trim().takeIf { it.isNotEmpty() }?.let { "Teknisyen: $it" }
+        ).joinToString(" · ")
+
+        var infoY = 68f
+        if (contactLine.isNotBlank()) {
+            c.drawText(trimText(contactLine, 52), textLeft, infoY, subHeaderPaint)
+            infoY += 15f
+        }
+        subHeaderPaint.color = Color.parseColor("#60A5FA")
+        c.drawText("Sertifika Kimliği: $code", textLeft, infoY, subHeaderPaint)
+        subHeaderPaint.color = Color.parseColor("#CBD5E1")
+        infoY += 15f
+        c.drawText("Tarih: $dateStr", textLeft, infoY, subHeaderPaint)
+        infoY += 15f
+        c.drawText("Cihaz: ${trimText("${input.deviceModel} (${input.androidVersion})", 46)}", textLeft, infoY, subHeaderPaint)
 
         // Beyaz cerceveli QR Kod (sag ustte)
-        val qrSize = 94f
+        val qrSize = 96f
         val qrLeft = PAGE_W - MARGIN - qrSize
-        val qrTop = 14f
+        val qrTop = 18f
         val qrBox = RectF(qrLeft - 4f, qrTop - 4f, qrLeft + qrSize + 4f, qrTop + qrSize + 4f)
         c.drawRoundRect(qrBox, 6f, 6f, Paint().apply { color = Color.WHITE })
         c.drawBitmap(qrBitmap, null, RectF(qrLeft, qrTop, qrLeft + qrSize, qrTop + qrSize), null)
 
-        var y = headerH + 18f
+        var y = headerH + 16f
 
         // ===== SKOR VE DEGER TAHMINI (2 KUTU YAN YANA) =====
         val halfW = (PAGE_W - MARGIN * 2 - 12f) / 2f
@@ -342,6 +433,150 @@ object PdfCertificateGenerator {
         }
         y += 6f
 
+        // ===== STRES SICAKLIK <-> FPS / KISMA GRAFIGI (VARSA) =====
+        val st = input.stressTelemetry
+        if (st != null && st.samples.size >= 2) {
+            c.drawText("Stres Termal Kısma Korelasyon Grafiği (Sıcaklık ↔ FPS)", MARGIN, y, sectionPaint)
+            y += 10f
+
+            val chartH = 74f
+            val chartRect = RectF(MARGIN, y, PAGE_W - MARGIN, y + chartH)
+            c.drawRoundRect(chartRect, 6f, 6f, cardFill)
+            c.drawRoundRect(chartRect, 6f, 6f, borderPaint)
+
+            val padL = MARGIN + 28f
+            val padR = PAGE_W - MARGIN - 28f
+            val padT = y + 10f
+            val padB = y + chartH - 14f
+            val plotW = (padR - padL).coerceAtLeast(20f)
+            val plotH = (padB - padT).coerceAtLeast(20f)
+
+            val samples = st.samples
+            val useFps = st.gpuEnabled && samples.any { it.fps > 0 }
+            val perfVals = samples.map { if (useFps) it.fps.toFloat() else it.cpuKops.toFloat() }
+            val minPerf = (perfVals.filter { it > 0f }.minOrNull() ?: 0f).let { (it * 0.85f).coerceAtLeast(0f) }
+            val maxPerf = (perfVals.maxOrNull() ?: 60f).coerceAtLeast(minPerf + 10f)
+            val perfSpan = (maxPerf - minPerf).coerceAtLeast(10f)
+
+            val minTemp = (samples.minOfOrNull { it.tempC } ?: 25f) - 1f
+            val maxTemp = (samples.maxOfOrNull { it.tempC } ?: 45f) + 1f
+            val tempSpan = (maxTemp - minTemp).coerceAtLeast(3f)
+            val maxSec = samples.lastOrNull()?.elapsedSec?.coerceAtLeast(1) ?: 1
+
+            fun px(sec: Int): Float = padL + (sec.toFloat() / maxSec.toFloat()).coerceIn(0f, 1f) * plotW
+
+            val gridPaint = Paint().apply {
+                color = Color.parseColor("#E2E8F0")
+                strokeWidth = 0.7f
+            }
+            for (g in 0..2) {
+                val gy = padT + plotH * (g / 2f)
+                c.drawLine(padL, gy, padR, gy, gridPaint)
+            }
+
+            // Kisma barlari
+            val throttleBarPaint = Paint().apply {
+                color = Color.argb(65, 220, 38, 38)
+                strokeWidth = (plotW / samples.size.coerceAtLeast(1)).coerceIn(2f, 8f)
+            }
+            samples.forEach { s ->
+                if (s.throttlingPct > 0f) {
+                    val bx = px(s.elapsedSec)
+                    val bh = ((s.throttlingPct / 100f).coerceIn(0f, 1f)) * plotH
+                    c.drawLine(bx, padB, bx, padB - bh, throttleBarPaint)
+                }
+            }
+
+            // Performans cizgisi
+            val perfPath = Path()
+            var perfStarted = false
+            samples.forEach { s ->
+                val pv = if (useFps) s.fps.toFloat() else s.cpuKops.toFloat()
+                if (pv > 0f) {
+                    val x = px(s.elapsedSec)
+                    val py = padB - (((pv - minPerf) / perfSpan).coerceIn(0f, 1f) * plotH)
+                    if (!perfStarted) {
+                        perfPath.moveTo(x, py)
+                        perfStarted = true
+                    } else {
+                        perfPath.lineTo(x, py)
+                    }
+                }
+            }
+            if (perfStarted) {
+                val perfLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#2563EB")
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.8f
+                }
+                c.drawPath(perfPath, perfLinePaint)
+            }
+
+            // Sicaklik cizgisi
+            val tempPath = Path()
+            samples.forEachIndexed { idx, s ->
+                val x = px(s.elapsedSec)
+                val ty = padB - (((s.tempC - minTemp) / tempSpan).coerceIn(0f, 1f) * plotH)
+                if (idx == 0) tempPath.moveTo(x, ty) else tempPath.lineTo(x, ty)
+            }
+            val tempLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#D97706")
+                style = Paint.Style.STROKE
+                strokeWidth = 1.8f
+            }
+            c.drawPath(tempPath, tempLinePaint)
+
+            // Kisma baslangic dikey cizgisi
+            if (st.throttlingOnsetSec != null && st.throttlingOnsetTempC != null) {
+                val ox = px(st.throttlingOnsetSec)
+                val oy = padB - (((st.throttlingOnsetTempC - minTemp) / tempSpan).coerceIn(0f, 1f) * plotH)
+                val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#DC2626")
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.2f
+                    pathEffect = DashPathEffect(floatArrayOf(4f, 3f), 0f)
+                }
+                c.drawLine(ox, padT, ox, padB, dashPaint)
+                c.drawCircle(ox, oy, 3.2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#DC2626") })
+            }
+
+            // Eksen etiketleri
+            val miniAxisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#475569")
+                textSize = 7.2f
+            }
+            c.drawText(if (useFps) "${maxPerf.toInt()}" else "${maxPerf.toInt()}K", MARGIN + 4f, padT + 5f, miniAxisPaint)
+            c.drawText(if (useFps) "${minPerf.toInt()}" else "${minPerf.toInt()}K", MARGIN + 4f, padB, miniAxisPaint)
+            val maxTStr = String.format(Locale.US, "%.0fC", maxTemp)
+            val minTStr = String.format(Locale.US, "%.0fC", minTemp)
+            c.drawText(maxTStr, padR + 3f, padT + 5f, miniAxisPaint)
+            c.drawText(minTStr, padR + 3f, padB, miniAxisPaint)
+            c.drawText("0 sn", padL, y + chartH - 4f, miniAxisPaint)
+            val endSecStr = "$maxSec sn"
+            c.drawText(endSecStr, padR - miniAxisPaint.measureText(endSecStr), y + chartH - 4f, miniAxisPaint)
+
+            y += chartH + 11f
+            val onsetSummary = if (st.throttlingOnsetTempC != null && st.throttlingOnsetSec != null) {
+                String.format(Locale.US, "Kısma başlangıcı: %.1f C (%d. sn)", st.throttlingOnsetTempC, st.throttlingOnsetSec)
+            } else {
+                "Kısma gözlenmedi"
+            }
+            c.drawText(
+                String.format(
+                    Locale.US,
+                    "Mavi: %s   |   Turuncu: Sıcaklık (Tepe %.1f C)   |   %s (Tepe kısma %%%.0f)",
+                    if (useFps) "FPS" else "CPU",
+                    st.peakTempC,
+                    onsetSummary,
+                    st.peakThrottlingPct
+                ),
+                MARGIN,
+                y,
+                mutedPaint
+            )
+            y += 14f
+        }
+
         // ===== MODUL BAZLI PUAN KIRILIMI =====
         if (input.valuation.modules.isNotEmpty()) {
             c.drawText("Modül Bazlı Puan Kırılımı", MARGIN, y, sectionPaint)
@@ -387,6 +622,14 @@ object PdfCertificateGenerator {
         }
 
         // ===== DETAYLI TEST SONUCLARI TABLOSU =====
+        if (y + 56f > PAGE_H - 46f) {
+            drawFooter(c, pageNum)
+            doc.finishPage(page)
+            pageNum++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+            c = page.canvas
+            y = MARGIN
+        }
         c.drawText("Detaylı Donanım Test Sonuçları (${input.results.size})", MARGIN, y, sectionPaint)
         y += 8f
 
@@ -410,7 +653,7 @@ object PdfCertificateGenerator {
                 page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
                 c = page.canvas
                 y = MARGIN
-                c.drawText("CihazEksper Güven Belgesi — $code (Devam)", MARGIN, y + 10f, sectionPaint)
+                c.drawText("$footerBrand Sertifika — $code (Devam)", MARGIN, y + 10f, sectionPaint)
                 y += 20f
                 y = drawTableHeader(c, y)
             }

@@ -17,11 +17,13 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -29,7 +31,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -39,6 +47,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.cihazeksper.app.data.model.StressSample
+import com.cihazeksper.app.data.model.StressTelemetrySummary
 import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
@@ -107,8 +117,10 @@ private fun ImmersiveModeEffect(enabled: Boolean) {
 fun StressTestScreen(
     defaultDurationSec: Int = 30,
     defaultThermalLimitC: Float = 45f,
+    lastTelemetry: StressTelemetrySummary? = null,
     onBack: () -> Unit,
     onResultRecorded: (TestResult) -> Unit,
+    onTelemetryRecorded: (StressTelemetrySummary) -> Unit = {},
     onNextInFlow: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -144,6 +156,10 @@ fun StressTestScreen(
     var finalStatusName by rememberSaveable { mutableStateOf<String?>(null) }
     var summaryLine by rememberSaveable { mutableStateOf<String?>(null) }
     var runStartMs by remember { mutableLongStateOf(0L) }
+    var liveSamples by remember { mutableStateOf(lastTelemetry?.samples ?: emptyList()) }
+    var latestTelemetry by remember(lastTelemetry) { mutableStateOf(lastTelemetry) }
+    var throttlingOnsetSec by remember { mutableStateOf<Int?>(lastTelemetry?.throttlingOnsetSec) }
+    var throttlingOnsetTempC by remember { mutableStateOf<Float?>(lastTelemetry?.throttlingOnsetTempC) }
 
     val scope = rememberCoroutineScope()
     var stressJob by remember { mutableStateOf<Job?>(null) }
@@ -161,25 +177,61 @@ fun StressTestScreen(
         currentTempC = endTemp
         thermalStopped = stoppedByThermal
         val durMs = (System.currentTimeMillis() - runStartMs).coerceAtLeast(1000L)
+        val endSec = (durMs / 1000L).toInt().coerceAtLeast(1)
+
+        val finalSamples = liveSamples.toMutableList()
+        if (finalSamples.isEmpty() || finalSamples.last().elapsedSec < endSec) {
+            finalSamples += StressSample(
+                elapsedSec = endSec,
+                tempC = endTemp,
+                fps = if (enableGpu) gpuMetrics.currentFps else 0,
+                cpuKops = if (enableCpu) cpuKops else 0,
+                throttlingPct = if (enableCpu) throttlingPct else 0f
+            )
+        }
+        liveSamples = finalSamples
+
+        val peakTemp = finalSamples.maxOfOrNull { it.tempC }?.coerceAtLeast(endTemp) ?: endTemp
+        val peakThrottle = finalSamples.maxOfOrNull { it.throttlingPct }?.coerceAtLeast(throttlingPct) ?: throttlingPct
+
+        val telemetrySummary = StressTelemetrySummary(
+            samples = finalSamples,
+            throttlingOnsetSec = throttlingOnsetSec,
+            throttlingOnsetTempC = throttlingOnsetTempC,
+            startTempC = startTempC,
+            peakTempC = peakTemp,
+            endTempC = endTemp,
+            peakThrottlingPct = peakThrottle,
+            avgFps = gpuMetrics.avgFps,
+            minFps = gpuMetrics.minFps,
+            gpuRenderer = gpuMetrics.gpuRenderer,
+            gpuEnabled = enableGpu,
+            cpuEnabled = enableCpu
+        )
+        latestTelemetry = telemetrySummary
+        onTelemetryRecorded(telemetrySummary)
 
         val status = when {
             stoppedByThermal -> TestStatus.WARN
             enableRam && ramBandwidthMbS == 0 -> TestStatus.FAIL
-            throttlingPct >= 30f || (enableGpu && gpuMetrics.avgFps in 1..20) -> TestStatus.WARN
+            peakThrottle >= 30f || (enableGpu && gpuMetrics.avgFps in 1..20) -> TestStatus.WARN
             else -> TestStatus.PASS
         }
 
         val parts = mutableListOf<String>()
         if (enableGpu) {
-            parts += "GPU ${gpuMetrics.avgFps} FPS (Min ${gpuMetrics.minFps}, ${difficulty.label})"
+            parts += "GPU ${gpuMetrics.avgFps} FPS, Min ${gpuMetrics.minFps}, ${difficulty.label}"
         }
         if (enableCpu) {
-            parts += String.format(Locale.US, "CPU %dK op/s (Throttling %%%.0f)", cpuKops, throttlingPct)
+            parts += String.format(Locale.US, "CPU %dK op/s, Kısma %%%.0f", cpuKops, peakThrottle)
         }
         if (enableRam) {
-            parts += "RAM $ramBandwidthMbS MB/s ($ramTestedMb MB)"
+            parts += "RAM $ramBandwidthMbS MB/s, $ramTestedMb MB"
         }
-        parts += String.format(Locale.US, "Isı %.1f / %.1f C", startTempC, endTemp)
+        parts += String.format(Locale.US, "Isı %.1f -> %.1f C", startTempC, endTemp)
+        throttlingOnsetTempC?.let { onsetT ->
+            parts += String.format(Locale.US, "Kısma başlangıcı %.1f C", onsetT)
+        }
         if (stoppedByThermal) parts += "Termal kesme"
         if (stoppedManually) parts += "Erken durduruldu"
 
@@ -213,6 +265,17 @@ fun StressTestScreen(
         ramBandwidthMbS = 0
         ramTestedMb = 0
         gpuMetrics = GpuLiveMetrics()
+        throttlingOnsetSec = null
+        throttlingOnsetTempC = null
+        liveSamples = listOf(
+            StressSample(
+                elapsedSec = 0,
+                tempC = initTemp,
+                fps = 0,
+                cpuKops = 0,
+                throttlingPct = 0f
+            )
+        )
         showHud = true
         runStartMs = System.currentTimeMillis()
 
@@ -320,13 +383,49 @@ fun StressTestScreen(
                 }
             }
 
-            // 3) Zamanlayici ve termal izleme
+            // 3) Zamanlayici, zaman serisi kaydi ve termal izleme
+            var lastSampleSec = 0
+            val baselineFpsSamples = mutableListOf<Int>()
+            var gpuBaselineFps = 0f
             while (isActive) {
                 delay(500L)
                 val secNow = ((System.currentTimeMillis() - runStartMs) / 1000L).toInt()
                 elapsedSec = secNow
                 val temp = readBatteryTempC(context)
                 currentTempC = temp
+
+                if (secNow > lastSampleSec) {
+                    lastSampleSec = secNow
+                    val curFps = if (enableGpu) gpuMetrics.currentFps else 0
+                    val curCpu = if (enableCpu) cpuKops else 0
+                    val curThrottle = if (enableCpu) throttlingPct else 0f
+
+                    if (enableGpu && curFps > 0 && secNow in 1..3) {
+                        baselineFpsSamples += curFps
+                        gpuBaselineFps = baselineFpsSamples.average().toFloat()
+                    }
+                    val gpuDropPct = if (enableGpu && gpuBaselineFps >= 20f && curFps > 0) {
+                        (((gpuBaselineFps - curFps) / gpuBaselineFps) * 100f).coerceIn(0f, 99f)
+                    } else 0f
+                    val effectiveThrottle = maxOf(curThrottle, gpuDropPct)
+
+                    if (secNow >= 3 && throttlingOnsetSec == null) {
+                        val cpuThrottled = enableCpu && curThrottle >= 10f
+                        val gpuThrottled = enableGpu && gpuBaselineFps >= 20f && gpuDropPct >= 15f
+                        if (cpuThrottled || gpuThrottled) {
+                            throttlingOnsetSec = secNow
+                            throttlingOnsetTempC = temp
+                        }
+                    }
+
+                    liveSamples = liveSamples + StressSample(
+                        elapsedSec = secNow,
+                        tempC = temp,
+                        fps = curFps,
+                        cpuKops = curCpu,
+                        throttlingPct = effectiveThrottle
+                    )
+                }
 
                 if (thermalLimitC > 0f && temp >= thermalLimitC) {
                     subJobs.forEach { it.cancel() }
@@ -498,6 +597,14 @@ fun StressTestScreen(
                             )
                         }
 
+                        if (liveSamples.size >= 2) {
+                            HudMiniCorrelationSparkline(
+                                samples = liveSamples,
+                                gpuEnabled = enableGpu,
+                                onsetSec = throttlingOnsetSec
+                            )
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -585,6 +692,11 @@ fun StressTestScreen(
                         Text(it, color = TextMuted, fontSize = 11.5.sp)
                     }
                 }
+            }
+
+            // Zamana bagli Sicaklik <-> FPS / Kisma korelasyon grafigi
+            latestTelemetry?.takeIf { it.samples.size >= 2 }?.let { telemetry ->
+                ThermalCorrelationCard(telemetry = telemetry)
             }
 
             // Aktif yuk secimi
@@ -709,5 +821,296 @@ private fun HudStat(label: String, value: String, valueColor: Color) {
     Column(horizontalAlignment = Alignment.Start) {
         Text(label, color = TextMuted, fontSize = 10.sp)
         Text(value, color = valueColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+    }
+}
+
+@Composable
+private fun HudMiniCorrelationSparkline(
+    samples: List<StressSample>,
+    gpuEnabled: Boolean,
+    onsetSec: Int?
+) {
+    val useFps = gpuEnabled && samples.any { it.fps > 0 }
+    val perfValues = samples.map { if (useFps) it.fps.toFloat() else it.cpuKops.toFloat() }
+    val minPerf = (perfValues.filter { it > 0f }.minOrNull() ?: 0f).let { (it * 0.85f).coerceAtLeast(0f) }
+    val maxPerf = (perfValues.maxOrNull() ?: 60f).coerceAtLeast(minPerf + 10f)
+    val minTemp = (samples.minOfOrNull { it.tempC } ?: 25f) - 1f
+    val maxTemp = (samples.maxOfOrNull { it.tempC } ?: 45f) + 1f
+    val tempSpan = (maxTemp - minTemp).coerceAtLeast(3f)
+    val perfSpan = (maxPerf - minPerf).coerceAtLeast(10f)
+
+    Canvas(modifier = Modifier.fillMaxWidth().height(34.dp)) {
+        val count = samples.size
+        val stepX = size.width / (count - 1).coerceAtLeast(1)
+
+        val perfPath = Path()
+        val tempPath = Path()
+        var startedPerf = false
+        samples.forEachIndexed { idx, s ->
+            val x = idx * stepX
+            val tY = size.height - (((s.tempC - minTemp) / tempSpan).coerceIn(0f, 1f) * size.height)
+            if (idx == 0) tempPath.moveTo(x, tY) else tempPath.lineTo(x, tY)
+
+            val pv = if (useFps) s.fps.toFloat() else s.cpuKops.toFloat()
+            if (pv > 0f) {
+                val pY = size.height - (((pv - minPerf) / perfSpan).coerceIn(0f, 1f) * size.height)
+                if (!startedPerf) {
+                    perfPath.moveTo(x, pY)
+                    startedPerf = true
+                } else {
+                    perfPath.lineTo(x, pY)
+                }
+            }
+        }
+        if (startedPerf) {
+            drawPath(
+                path = perfPath,
+                color = AccentBlue,
+                style = Stroke(width = 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+        drawPath(
+            path = tempPath,
+            color = AccentAmber,
+            style = Stroke(width = 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        if (onsetSec != null) {
+            val onsetIdx = samples.indexOfFirst { it.elapsedSec >= onsetSec }
+            if (onsetIdx >= 0) {
+                val ox = onsetIdx * stepX
+                drawLine(
+                    color = AccentRed,
+                    start = Offset(ox, 0f),
+                    end = Offset(ox, size.height),
+                    strokeWidth = 2f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThermalCorrelationCard(telemetry: StressTelemetrySummary) {
+    val samples = telemetry.samples
+    val useFps = telemetry.gpuEnabled && samples.any { it.fps > 0 }
+    val perfLabel = if (useFps) "FPS" else "CPU K op/s"
+    val perfValues = samples.map { if (useFps) it.fps.toFloat() else it.cpuKops.toFloat() }
+    val minPerf = (perfValues.filter { it > 0f }.minOrNull() ?: 0f).let { (it * 0.85f).coerceAtLeast(0f) }
+    val maxPerf = (perfValues.maxOrNull() ?: if (useFps) 60f else 100f).coerceAtLeast(minPerf + 10f)
+    val perfSpan = (maxPerf - minPerf).coerceAtLeast(10f)
+
+    val rawMinTemp = samples.minOfOrNull { it.tempC } ?: 25f
+    val rawMaxTemp = samples.maxOfOrNull { it.tempC } ?: 45f
+    val minTemp = rawMinTemp - 1f
+    val maxTemp = rawMaxTemp + 1f
+    val tempSpan = (maxTemp - minTemp).coerceAtLeast(3f)
+    val maxSec = samples.lastOrNull()?.elapsedSec?.coerceAtLeast(1) ?: 1
+
+    val onsetLabel = if (telemetry.throttlingOnsetTempC != null && telemetry.throttlingOnsetSec != null) {
+        String.format(Locale.US, "%.1f C, %d. sn", telemetry.throttlingOnsetTempC, telemetry.throttlingOnsetSec)
+    } else {
+        "Kısma gözlenmedi"
+    }
+    val onsetColor = if (telemetry.throttlingOnsetTempC != null) AccentAmber else AccentGreen
+
+    FlatCard(borderColor = if (telemetry.throttlingOnsetTempC != null) AccentAmber.copy(alpha = 0.7f) else CardBorder) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SectionLabel("Sıcaklık ve Kısma Eğrisi")
+            Text(
+                text = "${samples.size} örnek",
+                color = TextMuted,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+
+        // Aciklama satiri
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ChartLegendItem(color = AccentAmber, label = "Sıcaklık °C")
+            ChartLegendItem(color = AccentBlue, label = perfLabel)
+            ChartLegendItem(color = AccentRed, label = "Kısma %")
+        }
+
+        // Eksen ust sinirlari
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (useFps) "${maxPerf.toInt()} FPS" else "${maxPerf.toInt()}K",
+                color = AccentBlue,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = String.format(Locale.US, "%.1f C", maxTemp),
+                color = AccentAmber,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(148.dp)
+                .background(SurfaceElevated, RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = 10.dp)
+        ) {
+            val w = size.width
+            val h = size.height
+
+            // Yatay kilavuz cizgileri
+            for (g in 0..3) {
+                val gy = h * (g / 3f)
+                drawLine(
+                    color = CardBorder.copy(alpha = 0.65f),
+                    start = Offset(0f, gy),
+                    end = Offset(w, gy),
+                    strokeWidth = 1f
+                )
+            }
+
+            fun xAt(sec: Int): Float = (sec.toFloat() / maxSec.toFloat()).coerceIn(0f, 1f) * w
+
+            // Kisma yuzdesi dolgu cubuklari (arka planda)
+            val barW = (w / samples.size.coerceAtLeast(1)).coerceIn(3f, 14f)
+            samples.forEach { s ->
+                if (s.throttlingPct > 0f) {
+                    val bx = xAt(s.elapsedSec)
+                    val bh = ((s.throttlingPct / 100f).coerceIn(0f, 1f)) * h
+                    drawLine(
+                        color = AccentRed.copy(alpha = 0.28f),
+                        start = Offset(bx, h),
+                        end = Offset(bx, h - bh),
+                        strokeWidth = barW
+                    )
+                }
+            }
+
+            // Performans (FPS veya CPU) egrisi
+            val perfPath = Path()
+            var perfStarted = false
+            var lastPerfPoint: Offset? = null
+            samples.forEach { s ->
+                val pv = if (useFps) s.fps.toFloat() else s.cpuKops.toFloat()
+                if (pv > 0f) {
+                    val x = xAt(s.elapsedSec)
+                    val y = h - (((pv - minPerf) / perfSpan).coerceIn(0f, 1f) * h)
+                    if (!perfStarted) {
+                        perfPath.moveTo(x, y)
+                        perfStarted = true
+                    } else {
+                        perfPath.lineTo(x, y)
+                    }
+                    lastPerfPoint = Offset(x, y)
+                }
+            }
+            if (perfStarted) {
+                drawPath(
+                    path = perfPath,
+                    color = AccentBlue,
+                    style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+                lastPerfPoint?.let { pt ->
+                    drawCircle(color = AccentBlue, radius = 5f, center = pt)
+                }
+            }
+
+            // Sicaklik egrisi
+            val tempPath = Path()
+            var lastTempPoint: Offset? = null
+            samples.forEachIndexed { idx, s ->
+                val x = xAt(s.elapsedSec)
+                val y = h - (((s.tempC - minTemp) / tempSpan).coerceIn(0f, 1f) * h)
+                if (idx == 0) tempPath.moveTo(x, y) else tempPath.lineTo(x, y)
+                lastTempPoint = Offset(x, y)
+            }
+            drawPath(
+                path = tempPath,
+                color = AccentAmber,
+                style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            lastTempPoint?.let { pt ->
+                drawCircle(color = AccentAmber, radius = 5f, center = pt)
+            }
+
+            // Kisma baslangic dikey isareti
+            val oSec = telemetry.throttlingOnsetSec
+            val oTemp = telemetry.throttlingOnsetTempC
+            if (oSec != null && oTemp != null) {
+                val ox = xAt(oSec)
+                val oy = h - (((oTemp - minTemp) / tempSpan).coerceIn(0f, 1f) * h)
+                drawLine(
+                    color = AccentRed,
+                    start = Offset(ox, 0f),
+                    end = Offset(ox, h),
+                    strokeWidth = 2.5f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
+                )
+                drawCircle(color = AccentRed, radius = 7f, center = Offset(ox, oy))
+                drawCircle(color = Color.White, radius = 3f, center = Offset(ox, oy))
+            }
+        }
+
+        // Eksen alt sinirlari ve zaman araligi
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (useFps) "${minPerf.toInt()} FPS · 0 sn" else "${minPerf.toInt()}K · 0 sn",
+                color = TextMuted,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = "${maxSec / 2} sn",
+                color = TextMuted,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = String.format(Locale.US, "%d sn · %.1f C", maxSec, minTemp),
+                color = TextMuted,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+
+        HorizontalDivider(color = CardBorder)
+        KeyValueRow("Kısma Başlangıcı", onsetLabel, onsetColor, mono = true)
+        KeyValueRow(
+            "Tepe Sıcaklık / Artış",
+            String.format(Locale.US, "%.1f C (+%.1f C)", telemetry.peakTempC, (telemetry.peakTempC - telemetry.startTempC).coerceAtLeast(0f)),
+            if (telemetry.peakTempC >= 43f) AccentAmber else TextPrimary,
+            mono = true
+        )
+        KeyValueRow(
+            "Tepe Kısma",
+            String.format(Locale.US, "%%%.1f", telemetry.peakThrottlingPct),
+            if (telemetry.peakThrottlingPct >= 20f) AccentAmber else AccentGreen,
+            mono = true
+        )
+    }
+}
+
+@Composable
+private fun ChartLegendItem(color: Color, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(modifier = Modifier.size(8.dp).background(color, CircleShape))
+        Text(label, color = TextMuted, fontSize = 11.sp)
     }
 }

@@ -207,15 +207,22 @@ fun BiometricCameraKeysScreen(
         val signal = CancellationSignal()
         activeCancelSignal = signal
         val executor = ContextCompat.getMainExecutor(context)
+        val promptStartMs = System.currentTimeMillis()
 
-        val prompt = BiometricPrompt.Builder(context)
+        val builder = BiometricPrompt.Builder(context)
             .setTitle("Biyometrik Doğrulama")
             .setSubtitle("Parmak izi veya yüz tanıma sensörünü doğrulayın")
             .setNegativeButton("İptal", executor) { _, _ ->
                 bioStatus = TestStatus.WARN.name
                 bioNote = "Doğrulama iptal edildi"
             }
-            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            builder.setAllowedAuthenticators(
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK
+            )
+        }
+        val prompt = builder.build()
 
         runCatching {
             prompt.authenticate(
@@ -223,14 +230,17 @@ fun BiometricCameraKeysScreen(
                 executor,
                 object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                        val elapsedMs = (System.currentTimeMillis() - promptStartMs).coerceAtLeast(100L)
+                        val elapsedSec = elapsedMs / 1000.0
                         bioStatus = TestStatus.PASS.name
-                        bioNote = ""
+                        bioNote = String.format(Locale.US, "Canlı eşleşme doğrulandı, %.1f sn", elapsedSec)
                         onResultRecorded(
                             TestResult(
                                 category = TestCategory.BIOMETRIC,
                                 testName = "Biyometrik Sensör",
                                 status = TestStatus.PASS,
-                                measuredValue = "Biyometrik doğrulama başarılı"
+                                measuredValue = String.format(Locale.US, "Canlı doğrulama başarılı, %.1f sn", elapsedSec),
+                                durationMs = elapsedMs
                             )
                         )
                     }

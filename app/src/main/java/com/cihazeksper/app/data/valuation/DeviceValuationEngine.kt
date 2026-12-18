@@ -56,13 +56,13 @@ object DeviceValuationEngine {
         TestCategory.IMEI to CategorySpec(14, 35, 12, "IMEI doğrulama / kayıt riski", "IMEI kontrol uyarısı"),
         TestCategory.BATTERY to CategorySpec(12, 10, 4, "Batarya veya şarj soketi değişimi", "Pil ısınma veya şarj uyarısı"),
         TestCategory.CAMERA to CategorySpec(12, 12, 5, "Kamera veya flaş modülü arızası", "Kamera modülü uyarısı"),
-        TestCategory.STRESS to CategorySpec(10, 14, 6, "Yük altında kararsızlık / bellek hatası", "Termal kısma (throttling) uyarısı"),
+        TestCategory.STRESS to CategorySpec(10, 14, 6, "Yük altında kararsızlık veya bellek hatası", "Termal kısma uyarısı"),
         TestCategory.AUDIO to CategorySpec(8, 8, 3, "Mikrofon, hoparlör veya titreşim arızası", "Ses bileşeni uyarısı"),
-        TestCategory.STORAGE to CategorySpec(6, 10, 4, "Depolama bütünlük / hız sorunu", "Düşük depolama hızı"),
+        TestCategory.STORAGE to CategorySpec(6, 10, 4, "Depolama bütünlük veya hız sorunu", "Düşük depolama hızı"),
         TestCategory.SENSOR to CategorySpec(6, 6, 2, "Donanım sensörü tepkisiz", "Sensör kısmi uyarısı"),
-        TestCategory.BIOMETRIC to CategorySpec(5, 8, 3, "Biyometrik sensör veya tuş arızası", "Biyometrik kayıt / tuş uyarısı"),
-        TestCategory.CONNECTIVITY to CategorySpec(5, 9, 4, "Wi-Fi, Bluetooth, GPS veya modem sorunu", "Bağlantı / konum kilidi uyarısı"),
-        TestCategory.ROOT_AUDIT to CategorySpec(10, 15, 6, "Derin donanım veya orijinallik riski (Root)", "Bootloader / Knox / donanım uyarısı (Root)")
+        TestCategory.BIOMETRIC to CategorySpec(5, 8, 3, "Biyometrik sensör veya tuş arızası", "Biyometrik kayıt veya tuş uyarısı"),
+        TestCategory.CONNECTIVITY to CategorySpec(5, 9, 4, "Wi-Fi, Bluetooth, GPS veya modem sorunu", "Bağlantı veya konum kilidi uyarısı"),
+        TestCategory.ROOT_AUDIT to CategorySpec(10, 15, 6, "Derin donanım veya orijinallik riski", "Bootloader, Knox veya donanım uyarısı")
     )
 
     fun estimateBaseReferenceTry(
