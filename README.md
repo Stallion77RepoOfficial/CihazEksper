@@ -32,12 +32,16 @@ gradle assembleDebug
 gradle assembleRelease bundleRelease --no-daemon
 ```
 
+## Mimari Özet
+![CihazEksper Nihai Mimari Diyagramı](docs/architecture-final.png)
+
 ## Proje Belgeleri
+- [Nihai Teknik Mimari ve Veri Modeli](docs/architecture.md)
+- [Final Savunma ve Change Request Kılavuzu](docs/defense-guide.md)
 - [Gizlilik Politikası](docs/privacy-policy.md) ([HTML](docs/privacy-policy.html))
-- [Teknik Mimari ve Veri Modeli](docs/architecture.md)
 - [Hedef Personalar](docs/personas.md)
 - [Rakip İncelemesi](docs/competitors.md)
-- [Hafta 4 AI Kod Denetimi](docs/ai-audit-week4.md)
+- [Hafta 4 AI Kod Denetimi (AI Hataları)](docs/ai-audit-week4.md)
 - [Hafta 5 Test Planı ve Hata Listesi](docs/test-plan-week5.md)
-- [Hafta 5 Mağaza Sayfası, ASO ve Tanıtım Planı](docs/store-listing-aso-marketing.md)
+- [Mağaza Sayfası, ASO ve Tanıtım Planı](docs/store-listing-aso-marketing.md)
 - [Kümülatif AI Günlüğü](docs/ai-log.md)
