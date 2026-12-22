@@ -1,9 +1,9 @@
 # CihazEksper – Gizlilik Politikası (Privacy Policy)
 
-**Son güncelleme:** 16 Aralık 2026  
+**Son güncelleme:** 22 Aralık 2026  
 **Uygulama adı:** CihazEksper  
 **Paket adı:** `com.cihazeksper`  
-**Sürüm:** `0.3.3` (`versionCode: 5`)  
+**Sürüm:** `0.3.8` (`versionCode: 10`)  
 **Geliştirici:** Berke Gülaçar (`Stallion77.dev` / `Stallion77RepoOfficial`)
 
 ## 1. Genel Bilgilendirme
@@ -14,15 +14,16 @@ Kullanıcı gizliliği temel ilkedir. Uygulama `INTERNET` izni talep etmez, rekl
 
 ## 2. İşlenen Veriler ve Saklama Yeri
 
-CihazEksper, yalnızca donanım testlerini çalıştırmak ve cihaz içi ekspertiz raporu üretmek için aşağıdaki teknik bilgileri **yalnızca cihaz üzerinde** işler:
+CihazEksper, yalnızca donanım testlerini çalıştırmak ve cihaz içi ekspertiz raporu/sertifikası üretmek için aşağıdaki bilgileri **yalnızca cihaz üzerinde** işler:
 
 - Cihaz marka/modeli, Android sürümü, işlemci çekirdek sayısı, mimari (ABI), toplam RAM ve depolama kapasitesi
 - Batarya seviyesi, sıcaklığı (°C), voltajı (mV), anlık akımı (mA) ve şarj bağlantı durumu
 - Donanım sensör ölçümleri (ivmeölçer, jiroskop, manyetometre, yakınlık, ortam ışığı, barometre, dönüş vektörü, adım sayar)
-- Ekran, dokunmatik, ses, titreşim, depolama hızı, 3B GPU/CPU/RAM stres, kamera/flaş ve fiziksel tuş test sonuçları
-- Kullanıcının isteğe bağlı girdiği ekspertiz notu ve 15 haneli IMEI Luhn kontrol sonucu
+- Ekran, dokunmatik, ses, titreşim, depolama hızı, 3B GPU/CPU/RAM stres + termal kısma zaman serisi, kamera/flaş, NFC kart okuma (yalnız anlık bellekte, kaydedilmez) ve fiziksel tuş test sonuçları
+- Kullanıcının isteğe bağlı girdiği ekspertiz notu, kurumsal dükkan adı/iletişim/teknisyen bilgisi ve galeriden seçtiği dükkan logosu (`filesDir/shop_logo.png`)
+- Kullanıcının Ayarlar ekranından isteğe bağlı açtığı salt-okunur Root servis modunda okunan yerel sistem telemetrisi (varsayılan kapalıdır, cihaz dışına aktarılmaz)
 
-Kaydedilen raporlar yalnızca uygulamanın kendisine ait cihaz içi yerel SQLite veritabanında (`cihaz_eksper.db`) tutulur. Kullanıcı istediği raporu **Geçmiş** ekranından kalıcı olarak silebilir veya uygulamayı kaldırdığında tüm veriler cihazdan silinir.
+Kaydedilen raporlar yalnızca uygulamanın kendisine ait cihaz içi yerel SQLite veritabanında (`cihaz_eksper.db`) tutulur. Kullanıcı istediği raporu **Geçmiş** ekranından, seçtiği dükkan logosunu **Ayarlar** ekranından kalıcı olarak silebilir; uygulama kaldırıldığında tüm veriler cihazdan silinir.
 
 ## 3. Uygulama İzinlerinin Kullanım Amacı
 
@@ -30,19 +31,18 @@ Uygulamanın kullandığı her izin yalnızca ilgili test ekranı açıldığın
 
 | İzin | Kullanım Amacı | Veri Sunucuya Gönderilir mi? |
 | :--- | :--- | :--- |
-| `RECORD_AUDIO` | Mikrofon ses algılama ve hoparlör akustik loopback testi (ses bellekte anlık RMS olarak hesaplanır, kayıt dosyası oluşturulmaz). | Hayır |
+| `RECORD_AUDIO` | Mikrofon ses algılama ve hoparlör akustik loopback testi (ses bellekte anlık RMS olarak hesaplanır, ses dosyası kaydedilmez). | Hayır |
 | `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` | Yalnızca kullanıcı **GPS / GNSS Konum Alıcısı** testini başlattığında uydu/konum kilidini doğrulamak için kullanılır. Konum geçmişi saklanmaz. | Hayır |
-| `USE_BIOMETRIC` | Cihazdaki parmak izi veya yüz tanıma donanımının Android `BiometricPrompt` ile çalıştığını doğrulamak için kullanılır. Biyometrik veriye uygulama erişmez. | Hayır |
-| `NFC` | Cihazda NFC modülünün varlığını ve açık/kapalı durumunu okumak için kullanılır. | Hayır |
-| `ACCESS_WIFI_STATE` / `ACCESS_NETWORK_STATE` | Wi-Fi bant desteğini (2.4/5/6 GHz) okumak ve çevrimdışı ortamda harici BTK bağlantısına basıldığında kullanıcıyı uyarmak için kullanılır. | Hayır |
+| `USE_BIOMETRIC` | Cihazdaki parmak izi veya yüz tanıma donanımının Android `BiometricPrompt` ile canlı eşleşme yaptığını doğrulamak için kullanılır. Biyometrik veriye uygulama erişmez. | Hayır |
+| `NFC` | Cihazda NFC modülünün durumunu okumak ve kullanıcı testi başlattığında canlı kart/etiket UID algılaması yapmak için kullanılır. | Hayır |
+| `ACCESS_WIFI_STATE` / `ACCESS_NETWORK_STATE` | Wi-Fi bant desteğini (`2.4/5/6 GHz`) ve yerel bağlantı türünü göstermek için kullanılır. | Hayır |
 | `VIBRATE` | Titreşim motoru testini çalıştırmak için kullanılır. | Hayır |
 
-Uygulama; kimlik, hesap girişi, telefon numarası, rehber, SMS, çağrı kaydı, fotoğraf/medya arşivi veya otomatik IMEI (`READ_PHONE_STATE`) erişimi talep etmez.
+Uygulama; kimlik, hesap girişi, telefon numarası, rehber, SMS, çağrı kaydı, arka plan konumu veya otomatik medya arşivi erişimi talep etmez. Dükkan logosu yalnızca kullanıcının sistem görsel seçicisi (`ACTION_GET_CONTENT`) ile açıkça seçtiği tek görselden alınır.
 
-## 4. Üçüncü Taraf Bağlantılar ve Rapor Paylaşımı
+## 4. Rapor ve PDF + QR Paylaşımı
 
-- **Rapor Paylaşımı / TXT Dışa Aktarma:** Kullanıcı kendi isteğiyle "Paylaş" veya "TXT" düğmesine bastığında rapor metni Android paylaşım menüsü üzerinden kullanıcının seçtiği uygulamaya aktarılır.
-- **BTK e-Devlet Yönlendirmesi:** Kullanıcı isteğiyle tarayıcıda resmi `https://www.turkiye.gov.tr/imei-sorgulama` sayfasını açar; CihazEksper bu sayfaya veri iletmez.
+Kullanıcı kendi isteğiyle **PDF + QR**, **İndir** veya **Paylaş** düğmesine bastığında oluşturulan PDF sertifikası veya metin özeti yalnızca Android paylaşım menüsü (`FileProvider` geçici URI izni) aracılığıyla kullanıcının seçtiği uygulamaya aktarılır.
 
 ## 5. Çocukların Gizliliği
 

@@ -20,7 +20,8 @@
 <main>
   <h1>CihazEksper – Gizlilik Politikası</h1>
   <div class="meta">
-    <strong>Son Güncelleme:</strong> 16 Aralık 2026 &nbsp;|&nbsp;
+    <strong>Son Güncelleme:</strong> 22 Aralık 2026 &nbsp;|&nbsp;
+    <strong>Sürüm:</strong> <code>0.3.8</code> (Kod 10) &nbsp;|&nbsp;
     <strong>Paket Adı:</strong> <code>com.cihazeksper</code> &nbsp;|&nbsp;
     <strong>Geliştirici:</strong> Berke Gülaçar (Stallion77.dev)
   </div>
@@ -29,7 +30,7 @@
   <p>CihazEksper, Android telefonların donanım, ekran, sensör, batarya, depolama ve bağlantı bileşenlerini <strong>%100 çevrimdışı (offline)</strong> test eden bir teşhis uygulamasıdır. Uygulama <code>INTERNET</code> izni istemez, reklam veya analitik SDK içermez ve hiçbir veriyi harici sunuculara göndermez.</p>
 
   <h2>2. Cihaz İçi Veri İşleme ve Saklama</h2>
-  <p>Cihaz modeli, Android sürümü, RAM/CPU/depolama bilgileri, canlı sensör değerleri, batarya ölçümleri, test sonuçları ve isteğe bağlı ekspertiz notları yalnızca cihaz üzerinde işlenir ve uygulamanın özel SQLite veritabanında (<code>cihaz_eksper.db</code>) saklanır. Kullanıcı geçmiş raporları dilediği zaman uygulama içinden kalıcı olarak silebilir.</p>
+  <p>Cihaz modeli, Android sürümü, RAM/CPU/depolama bilgileri, canlı sensör değerleri, batarya ve stres/termal ölçümleri, test sonuçları, isteğe bağlı ekspertiz notları ile kurumsal dükkan başlığı/logosu (<code>filesDir/shop_logo.png</code>) yalnızca cihaz üzerinde işlenir ve uygulamanın özel SQLite veritabanında (<code>cihaz_eksper.db</code>) saklanır. Kullanıcı geçmiş raporları veya dükkan logosunu dilediği zaman uygulama içinden kalıcı olarak silebilir.</p>
 
   <h2>3. Kullanılan İzinler</h2>
   <table>
@@ -39,12 +40,16 @@
     <tbody>
       <tr><td><code>RECORD_AUDIO</code></td><td>Mikrofon RMS testi ve hoparlör akustik loopback ölçümü (ses dosyası kaydedilmez).</td><td>Yok</td></tr>
       <tr><td><code>ACCESS_FINE_LOCATION</code> / <code>COARSE</code></td><td>Yalnızca kullanıcı GPS testini başlattığında uydu kilidini doğrulamak için kullanılır.</td><td>Yok</td></tr>
-      <tr><td><code>USE_BIOMETRIC</code></td><td>Parmak izi ve yüz tanıma sensörlerinin çalıştığını Android <code>BiometricPrompt</code> ile doğrulamak için kullanılır.</td><td>Yok</td></tr>
-      <tr><td><code>NFC</code>, <code>ACCESS_WIFI_STATE</code>, <code>ACCESS_NETWORK_STATE</code>, <code>VIBRATE</code></td><td>NFC/Wi-Fi/ağ durumunu okumak, çevrimdışı BTK uyarısı göstermek ve titreşim motorunu test etmek için kullanılır.</td><td>Yok</td></tr>
+      <tr><td><code>USE_BIOMETRIC</code></td><td>Parmak izi ve yüz tanıma sensörlerinin canlı eşleşmesini Android <code>BiometricPrompt</code> ile doğrulamak için kullanılır.</td><td>Yok</td></tr>
+      <tr><td><code>NFC</code></td><td>NFC durumunu okumak ve canlı kart/etiket UID algılama testi yapmak için kullanılır (kaydedilmez).</td><td>Yok</td></tr>
+      <tr><td><code>ACCESS_WIFI_STATE</code>, <code>ACCESS_NETWORK_STATE</code>, <code>VIBRATE</code></td><td>Wi-Fi bant desteğini ve bağlantı durumunu okumak, titreşim motorunu test etmek için kullanılır.</td><td>Yok</td></tr>
     </tbody>
   </table>
 
-  <h2>4. İletişim</h2>
+  <h2>4. PDF + QR Paylaşımı ve İsteğe Bağlı Servis Modu</h2>
+  <p>Oluşturulan PDF + QR sertifikaları yalnızca kullanıcı <strong>Paylaş</strong> veya <strong>İndir</strong> düğmesine bastığında Android <code>FileProvider</code> üzerinden kullanıcının seçtiği uygulamaya aktarılır. İsteğe bağlı salt-okunur Root servis modu varsayılan olarak kapalıdır ve cihaz dışına veri göndermez.</p>
+
+  <h2>5. İletişim</h2>
   <p>Proje deposu ve destek: <a href="https://github.com/Stallion77RepoOfficial/CihazEksper">github.com/Stallion77RepoOfficial/CihazEksper</a></p>
 </main>
 </body>
