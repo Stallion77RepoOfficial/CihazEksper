@@ -2263,7 +2263,7 @@ object RootDiagnosticsEngine {
         val out = runCmd(
             """
             echo "CAM_NUM=${'$'}(dumpsys media.camera 2>/dev/null | grep -m 1 'Number of camera devices:' | awk '{print ${'$'}NF}')"
-            echo "CAM_OPEN=${'$'}(dumpsys media.camera 2>/dev/null | grep -cE 'Device [0-9]+ is open')"
+            echo "CAM_OPEN=${'$'}(dumpsys media.camera 2>/dev/null | grep -cE '^[[:space:]]+Device [0-9]+ is open')"
             echo "CAM_HAL=${'$'}(service list 2>/dev/null | grep -m 1 'ICameraProvider' | awk '{print ${'$'}2}' | tr -d ':')"
             echo "CAM_IDS=${'$'}(cat /sys/class/camera/rear/supported_cameraIds 2>/dev/null | head -n 1)"
             echo "CAM_CONC=${'$'}(dumpsys media.camera 2>/dev/null | grep -m 1 -i 'concurrent' | head -c 100)"
