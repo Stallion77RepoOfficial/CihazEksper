@@ -23,7 +23,7 @@ enum class OperationMode(val label: String, val shortLabel: String, val descript
     ROOT_LIBSU(
         label = "Gelişmiş Servis",
         shortLabel = "Root",
-        description = "Salt-okunur libsu ile 18 donanım ve çekirdek denetimi"
+        description = "Salt-okunur libsu ile 20 donanım ve çekirdek denetimi"
     )
 }
 

@@ -134,6 +134,8 @@ fun RootDiagnosticsScreen(
                 RootSection.CELLULAR_DEEP -> CellularDeepRootCard(bundle.cellularDeep)
                 RootSection.DRM_KEYSTORE -> DrmKeystoreRootCard(bundle.drmKeystore)
                 RootSection.AUDIO_CODEC -> AudioCodecRootCard(bundle.audioCodec)
+                RootSection.BATTERY_AUTH -> BatteryAuthRootCard(bundle.batteryAuth)
+                RootSection.SILICON_NPU_TSP -> SiliconNpuTspRootCard(bundle.siliconNpuTsp)
             }
         }
     }
@@ -623,18 +625,21 @@ private fun ChargerPmicRootCard(report: RootChargerPmicReport?) {
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
         KeyValueRow("USB Girişi", if (report.usbOnline) "Bağlı (${report.usbType})" else "Bağlı değil", if (report.usbOnline) sem.pass else cs.onSurfaceVariant)
         KeyValueRow("USB PD / PPS", report.pdActive, cs.primary, mono = true)
+        report.currentNowMa?.let { KeyValueRow("Anlık Akım", "$it mA", cs.primary, mono = true) }
+        report.currentAvgMa?.let { KeyValueRow("Ortalama Akım", "$it mA", mono = true) }
         report.inputCurrentLimitMa?.let { KeyValueRow("Giriş Akım Limiti", "$it mA", mono = true) }
         report.constantChargeCurrentMa?.let { KeyValueRow("Sabit Şarj Akımı", "$it mA", mono = true) }
-        report.maxVoltageMv?.let { KeyValueRow("Maks. Voltaj", "$it mV", mono = true) }
+        report.maxVoltageMv?.let { KeyValueRow("Voltaj", "$it mV", mono = true) }
         report.maxCurrentMa?.let { KeyValueRow("Maks. Akım", "$it mA", mono = true) }
+        if (report.chargerIcs != "-") KeyValueRow("Şarj IC'leri", report.chargerIcs, cs.onSurfaceVariant, mono = true)
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
-        KeyValueRow("Kablosuz Bobin", if (report.wirelessOnline) "Aktif (${report.wirelessMode})" else "Pasif", if (report.wirelessOnline) sem.pass else cs.onSurfaceVariant)
+        KeyValueRow("Kablosuz Bobin", if (report.wirelessOnline) "Aktif (${report.wirelessMode})" else report.wirelessMode, if (report.wirelessOnline) sem.pass else cs.onSurfaceVariant)
         report.wirelessVoltageMv?.let { KeyValueRow("Bobin Voltajı", "$it mV", mono = true) }
         report.wirelessCurrentMa?.let { KeyValueRow("Bobin Akımı", "$it mA", mono = true) }
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
         KeyValueRow("Şarj Durumu", report.chargeStatus)
         if (report.batteryResistanceMohm != "-") KeyValueRow("İç Direnç", report.batteryResistanceMohm, mono = true)
-        KeyValueRow("PMIC Olay Bayrağı", report.miscEvent, if (report.miscEvent.startsWith("Normal")) sem.pass else sem.warn, mono = true)
+        KeyValueRow("PMIC Durumu", report.miscEvent, if (report.miscEvent.startsWith("Normal")) sem.pass else sem.warn, mono = true)
     }
 }
 
@@ -642,6 +647,7 @@ private fun ChargerPmicRootCard(report: RootChargerPmicReport?) {
 private fun DisplayDeepRootCard(report: RootDisplayDeepReport?) {
     if (report == null) return
     val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
     FlatCard(borderColor = statusColorClean(report.status)) {
         AuditCardHeader("Ekran Kalibrasyonu ve HDR", report.status)
         DiagnosisBanner(report.status, report.diagnosisTitle, report.diagnosisDetail)
@@ -651,10 +657,13 @@ private fun DisplayDeepRootCard(report: RootDisplayDeepReport?) {
         KeyValueRow("Yenileme Modları", report.supportedRefreshRates, mono = true)
         KeyValueRow("HDR Desteği", report.hdrCapabilities)
         KeyValueRow("Geniş Renk Gamı", report.wideColorGamut)
-        KeyValueRow("Renk Modu", report.colorMode)
+        if (report.colorMode != "-") KeyValueRow("Renk Modu", report.colorMode)
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
         KeyValueRow("Arka Işık (Anlık/Maks)", report.backlightCurrentMax, mono = true)
-        if (report.hbmMode != "-") KeyValueRow("HBM Modu", report.hbmMode, mono = true)
+        if (report.panelConnStatus != "-") KeyValueRow("Panel Konnektörü", report.panelConnStatus, if (report.panelConnStatus == "Bağlı") sem.pass else sem.fail)
+        if (report.ddiChipId != "-") KeyValueRow("DDI Çip Kimliği", report.ddiChipId, cs.onSurfaceVariant, mono = true)
+        if (report.secondaryPanelInfo != "-") KeyValueRow("Kapak / 2. Panel", report.secondaryPanelInfo, mono = true)
+        if (report.hbmMode != "-") KeyValueRow("Yerel HBM", report.hbmMode, mono = true)
         if (report.aodState != "-") KeyValueRow("AOD / ALPM", report.aodState, mono = true)
         if (report.mdnieMode != "-") KeyValueRow("mDNIe", report.mdnieMode, mono = true)
     }
@@ -671,12 +680,16 @@ private fun CameraIspRootCard(report: RootCameraIspReport?) {
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
         KeyValueRow("Kamera HAL", report.halService, cs.primary, mono = true)
         KeyValueRow("Mantıksal Kamera", "${report.cameraDeviceCount}", mono = true)
-        KeyValueRow("Açık İstemci", "${report.activeClients}", if (report.activeClients == 0) sem.pass else sem.warn, mono = true)
+        if (report.physicalSensorIds != "-") KeyValueRow("Sensör ID'leri", report.physicalSensorIds, cs.onSurfaceVariant, mono = true)
+        KeyValueRow("Açık Kamera", "${report.activeClients}", if (report.activeClients == 0) sem.pass else sem.warn, mono = true)
         if (report.concurrentSupport != "-") KeyValueRow("Eşzamanlı Çoklu Kamera", report.concurrentSupport)
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
-        KeyValueRow("OIS Firmware", report.oisFirmware, mono = true)
-        KeyValueRow("OIS Durumu", report.oisStatus, mono = true)
+        KeyValueRow("OIS Firmware", report.oisFirmware, cs.primary, mono = true)
+        KeyValueRow("OIS Kontrolü", report.oisStatus, sem.pass, mono = true)
+        KeyValueRow("OIS Sıfırlama", "${report.oisResets}", if (report.oisResets == 0) sem.pass else sem.warn, mono = true)
         if (report.rearCamFirmware != "-") KeyValueRow("Arka Kamera FW", report.rearCamFirmware, mono = true)
+        if (report.rearModuleId != "-") KeyValueRow("Arka Modül ID", report.rearModuleId, cs.onSurfaceVariant, mono = true)
+        if (report.rearCalCheck != "-") KeyValueRow("Fabrika Kalibrasyon", report.rearCalCheck, sem.pass)
         if (report.frontCamFirmware != "-") KeyValueRow("Ön Kamera FW", report.frontCamFirmware, mono = true)
         KeyValueRow("Flaş Sürücüsü", report.flashDriver, cs.onSurfaceVariant, mono = true)
     }
@@ -686,21 +699,23 @@ private fun CameraIspRootCard(report: RootCameraIspReport?) {
 private fun CellularDeepRootCard(report: RootCellularDeepReport?) {
     if (report == null) return
     val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
     FlatCard(borderColor = statusColorClean(report.status)) {
         AuditCardHeader("5G NR, VoLTE ve eSIM", report.status)
         DiagnosisBanner(report.status, report.diagnosisTitle, report.diagnosisDetail)
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
-        KeyValueRow("5G NR Durumu", report.nrState, cs.primary)
+        KeyValueRow("Şebeke / 5G NR", report.nrState, cs.primary)
+        if (report.cellBandwidth != "-") KeyValueRow("Taşıyıcı / Bant", report.cellBandwidth, sem.pass, mono = true)
+        if (report.channelNumber != "-") KeyValueRow("Kanal (EARFCN)", report.channelNumber, mono = true)
         KeyValueRow("RSRP", report.rsrpDbm, mono = true)
         KeyValueRow("RSRQ", report.rsrqDb, mono = true)
         KeyValueRow("SINR", report.sinrDb, mono = true)
-        if (report.cellBandwidth != "-") KeyValueRow("Bant Genişliği", report.cellBandwidth, mono = true)
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
-        KeyValueRow("VoLTE", report.volteStatus)
-        KeyValueRow("VoWiFi", report.vowifiStatus)
+        KeyValueRow("VoLTE", report.volteStatus, if (report.volteStatus.startsWith("Aktif")) sem.pass else cs.onSurface)
+        KeyValueRow("VoWiFi / RCS", report.vowifiStatus)
         KeyValueRow("SIM Yuvası", report.simSlotCount, mono = true)
-        KeyValueRow("eSIM / eUICC", report.esimSupported)
-        if (report.esimActiveProfiles != "-") KeyValueRow("Aktif Abonelik", report.esimActiveProfiles, mono = true)
+        KeyValueRow("eSIM / eUICC", report.esimSupported, if (report.esimSupported.startsWith("Var")) sem.pass else cs.onSurfaceVariant)
+        if (report.esimActiveProfiles != "-") KeyValueRow("Abonelikler", report.esimActiveProfiles, mono = true)
         if (report.operatorMccMnc != "-") KeyValueRow("MCC / MNC", report.operatorMccMnc, mono = true)
     }
 }
@@ -724,12 +739,15 @@ private fun DrmKeystoreRootCard(report: RootDrmKeystoreReport?) {
             },
             mono = true
         )
-        if (report.widevineVersion != "-") KeyValueRow("Widevine Sürümü", report.widevineVersion, mono = true)
+        if (report.hdcpMaxLevel != "-") KeyValueRow("HDCP Maks.", report.hdcpMaxLevel, sem.pass, mono = true)
+        if (report.provisioningModel != "-") KeyValueRow("Sağlama Modeli", report.provisioningModel, cs.primary, mono = true)
+        if (report.widevineVersion != "-") KeyValueRow("OEMCrypto", report.widevineVersion, mono = true)
         if (report.widevineSystemId != "-") KeyValueRow("System ID", report.widevineSystemId, mono = true)
+        if (report.productionFused != "-") KeyValueRow("Üretim / Fuse", report.productionFused, mono = true)
         KeyValueRow("PlayReady DRM", report.playReadyStatus)
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
         KeyValueRow("Keystore / KeyMint", report.keymintVersion, cs.primary)
-        KeyValueRow("StrongBox", report.strongBoxPresent, if (report.strongBoxPresent == "Var") sem.pass else cs.onSurfaceVariant)
+        KeyValueRow("StrongBox", report.strongBoxPresent, if (report.strongBoxPresent.startsWith("Var")) sem.pass else cs.onSurfaceVariant)
         KeyValueRow("TEE Sağlayıcı", report.teeProvider, mono = true)
         if (report.vbmetaDigest != "-") KeyValueRow("VBMeta Özeti", report.vbmetaDigest, cs.onSurfaceVariant, mono = true)
         KeyValueRow("OEM Kilit İzni", report.oemUnlockAllowed, if (report.oemUnlockAllowed == "Açık") sem.warn else sem.pass)
@@ -740,15 +758,17 @@ private fun DrmKeystoreRootCard(report: RootDrmKeystoreReport?) {
 private fun AudioCodecRootCard(report: RootAudioCodecReport?) {
     if (report == null) return
     val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
     FlatCard(borderColor = statusColorClean(report.status)) {
         AuditCardHeader("Ses Codec, DAC ve Haptik", report.status)
         DiagnosisBanner(report.status, report.diagnosisTitle, report.diagnosisDetail)
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
         KeyValueRow("Örnekleme Hızı", report.primarySampleRate, cs.primary, mono = true)
         KeyValueRow("HAL Formatı", report.primaryFormat, mono = true)
-        KeyValueRow("Spatial / Dolby", report.spatialDolbySupport)
-        KeyValueRow("Aktif BT Codec", report.btActiveCodec, mono = true)
-        KeyValueRow("Desteklenen BT Codec", report.btSupportedCodecs, cs.onSurfaceVariant, mono = true)
+        KeyValueRow("Spatial / Dolby", report.spatialDolbySupport, if (report.spatialDolbySupport != "Standart") sem.pass else cs.onSurface)
+        KeyValueRow("BT A2DP Offload", report.btOffloadEnabled)
+        KeyValueRow("Aktif BT Ses", report.btActiveCodec)
+        KeyValueRow("BT Codec Desteği", report.btSupportedCodecs, cs.onSurfaceVariant)
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
         KeyValueRow("ALSA PCM Kanalı", "${report.alsaPcmCount}", mono = true)
         if (report.alsaPcmPreview != "-") {
@@ -756,8 +776,78 @@ private fun AudioCodecRootCard(report: RootAudioCodecReport?) {
         }
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
         KeyValueRow("Haptik Sürücü", report.hapticDriver, mono = true)
+        if (report.hapticCapabilities != "-") {
+            Text(report.hapticCapabilities, color = cs.onSurfaceVariant, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+        }
         if (report.hapticResonantHz != "-") KeyValueRow("LRA Rezonans (f0)", report.hapticResonantHz, cs.primary, mono = true)
         if (report.hapticMotorType != "-") KeyValueRow("Motor Tipi", report.hapticMotorType, mono = true)
+    }
+}
+
+@Composable
+private fun BatteryAuthRootCard(report: RootBatteryAuthReport?) {
+    if (report == null) return
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
+    FlatCard(borderColor = statusColorClean(report.status)) {
+        AuditCardHeader("Pil Orijinallik ve İlk Kullanım", report.status)
+        DiagnosisBanner(report.status, report.diagnosisTitle, report.diagnosisDetail)
+        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
+        KeyValueRow(
+            "Ana Pil Kimliği",
+            report.mainAuthentic,
+            if (report.mainAuthentic == "Orijinal OEM") sem.pass else if (report.mainAuthentic == "-") cs.onSurfaceVariant else sem.fail
+        )
+        if (report.subAuthentic != "-") {
+            KeyValueRow(
+                "Alt Pil Kimliği",
+                report.subAuthentic,
+                if (report.subAuthentic == "Orijinal OEM") sem.pass else sem.fail
+            )
+        }
+        if (report.authChipName != "-") KeyValueRow("Kimlik Çipi (IC)", report.authChipName, cs.primary, mono = true)
+        if (report.firstUseDate != "-") KeyValueRow("İlk Kullanım Tarihi", report.firstUseDate, cs.primary, mono = true)
+        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
+        if (report.mainBsohPct != "-") KeyValueRow("Ana Hücre BSOH", report.mainBsohPct, sem.pass, mono = true)
+        if (report.subBsohPct != "-") KeyValueRow("Alt Hücre BSOH", report.subBsohPct, sem.pass, mono = true)
+        if (report.mainAsocPct != "-") KeyValueRow("Ana Hücre ASOC", report.mainAsocPct, mono = true)
+        if (report.subAsocPct != "-") KeyValueRow("Alt Hücre ASOC", report.subAsocPct, mono = true)
+        if (report.dischargeLevel != "-") KeyValueRow("Deşarj Sayacı", report.dischargeLevel, mono = true)
+        if (report.fullStatusUsage != "-") KeyValueRow("Tam Doluluk Kullanımı", report.fullStatusUsage, mono = true)
+        if (report.mainQrCode != "-") {
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
+            KeyValueRow("Ana Hücre QR", report.mainQrCode, cs.onSurfaceVariant, mono = true)
+        }
+        if (report.subQrCode != "-") KeyValueRow("Alt Hücre QR", report.subQrCode, cs.onSurfaceVariant, mono = true)
+    }
+}
+
+@Composable
+private fun SiliconNpuTspRootCard(report: RootSiliconNpuTspReport?) {
+    if (report == null) return
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
+    FlatCard(borderColor = statusColorClean(report.status)) {
+        AuditCardHeader("Silikon ECC, NPU ve TSP", report.status)
+        DiagnosisBanner(report.status, report.diagnosisTitle, report.diagnosisDetail)
+        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
+        if (report.socIdHwRev != "-") KeyValueRow("Silikon / PCB", report.socIdHwRev, cs.primary, mono = true)
+        KeyValueRow("CPU L1/L2/L3 ECC (Düz.)", "${report.cacheEccCorrectable}", if (report.cacheEccCorrectable == 0) sem.pass else sem.warn, mono = true)
+        KeyValueRow("CPU L1/L2/L3 ECC (Kritik)", "${report.cacheEccUncorrectable}", if (report.cacheEccUncorrectable == 0) sem.pass else sem.fail, mono = true)
+        if (report.ddrVendorSize != "-") KeyValueRow("LPDDR Çip / Boyut", report.ddrVendorSize, mono = true)
+        if (report.ddrCalibration != "-") KeyValueRow("DDR Kalibrasyon", report.ddrCalibration, cs.onSurfaceVariant, mono = true)
+        if (report.npuClockCurMax != "-") KeyValueRow("NPU Saat (Anlık/Maks)", report.npuClockCurMax, cs.primary, mono = true)
+        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
+        if (report.touchIcVendor != "-") KeyValueRow("Dokunmatik IC", report.touchIcVendor, mono = true)
+        if (report.touchItoStatus != "-") KeyValueRow("ITO Hat Testi", report.touchItoStatus, if (report.touchItoStatus.startsWith("Normal")) sem.pass else sem.fail)
+        KeyValueRow("Dokunmatik IC Sıfırlama", "${report.touchResetCount}", if (report.touchResetCount == 0) sem.pass else sem.warn, mono = true)
+        if (report.touchWetNoiseEvents != "-") KeyValueRow("Islak / Gürültü Olayı", report.touchWetNoiseEvents, cs.onSurfaceVariant, mono = true)
+        if (report.digitalHallCal != "-") KeyValueRow("Dijital Hall Kalibrasyon", report.digitalHallCal, mono = true)
+        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
+        if (report.ufsChipSerial != "-") KeyValueRow("UFS Seri No", report.ufsChipSerial, cs.onSurfaceVariant, mono = true)
+        if (report.ufsInitCount != "-") KeyValueRow("UFS Başlatma Sayısı", report.ufsInitCount, mono = true)
+        if (report.ufsHealthHist != "-") KeyValueRow("UFS Hata Geçmişi", report.ufsHealthHist, sem.pass, mono = true)
+        if (report.nfcHwCheck != "-") KeyValueRow("NFC Çip Yanıtı", report.nfcHwCheck, sem.pass)
     }
 }
 

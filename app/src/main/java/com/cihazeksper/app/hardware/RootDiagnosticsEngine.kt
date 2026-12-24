@@ -26,7 +26,9 @@ enum class RootSection(val title: String) {
     CAMERA_ISP("Kamera ISP, OIS ve Flaş"),
     CELLULAR_DEEP("5G NR, VoLTE ve eSIM"),
     DRM_KEYSTORE("DRM, Keybox ve TEE"),
-    AUDIO_CODEC("Ses Codec, DAC ve Haptik")
+    AUDIO_CODEC("Ses Codec, DAC ve Haptik"),
+    BATTERY_AUTH("Pil Orijinallik ve İlk Kullanım"),
+    SILICON_NPU_TSP("Silikon ECC, NPU ve TSP")
 }
 
 data class RootStatusInfo(
@@ -310,10 +312,13 @@ data class RootChargerPmicReport(
     val usbOnline: Boolean,
     val usbType: String,
     val pdActive: String,
+    val currentNowMa: Int?,
+    val currentAvgMa: Int?,
     val inputCurrentLimitMa: Int?,
     val maxVoltageMv: Int?,
     val maxCurrentMa: Int?,
     val constantChargeCurrentMa: Int?,
+    val chargerIcs: String,
     val wirelessOnline: Boolean,
     val wirelessVoltageMv: Int?,
     val wirelessCurrentMa: Int?,
@@ -334,6 +339,9 @@ data class RootDisplayDeepReport(
     val hdrCapabilities: String,
     val wideColorGamut: String,
     val backlightCurrentMax: String,
+    val panelConnStatus: String,
+    val ddiChipId: String,
+    val secondaryPanelInfo: String,
     val hbmMode: String,
     val colorMode: String,
     val aodState: String,
@@ -347,10 +355,14 @@ data class RootDisplayDeepReport(
 data class RootCameraIspReport(
     val halService: String,
     val cameraDeviceCount: Int,
+    val physicalSensorIds: String,
     val activeClients: Int,
     val oisFirmware: String,
     val oisStatus: String,
+    val oisResets: Int,
     val rearCamFirmware: String,
+    val rearModuleId: String,
+    val rearCalCheck: String,
     val frontCamFirmware: String,
     val flashDriver: String,
     val concurrentSupport: String,
@@ -365,6 +377,7 @@ data class RootCellularDeepReport(
     val rsrpDbm: String,
     val rsrqDb: String,
     val sinrDb: String,
+    val channelNumber: String,
     val cellBandwidth: String,
     val volteStatus: String,
     val vowifiStatus: String,
@@ -382,6 +395,9 @@ data class RootDrmKeystoreReport(
     val widevineLevel: String,
     val widevineVersion: String,
     val widevineSystemId: String,
+    val hdcpMaxLevel: String,
+    val provisioningModel: String,
+    val productionFused: String,
     val playReadyStatus: String,
     val keymintVersion: String,
     val strongBoxPresent: String,
@@ -398,13 +414,56 @@ data class RootAudioCodecReport(
     val primarySampleRate: String,
     val primaryFormat: String,
     val spatialDolbySupport: String,
+    val btOffloadEnabled: String,
     val btActiveCodec: String,
     val btSupportedCodecs: String,
     val alsaPcmCount: Int,
     val alsaPcmPreview: String,
     val hapticDriver: String,
+    val hapticCapabilities: String,
     val hapticResonantHz: String,
     val hapticMotorType: String,
+    val status: TestStatus,
+    val summary: String,
+    val diagnosisTitle: String,
+    val diagnosisDetail: String
+)
+
+data class RootBatteryAuthReport(
+    val mainAuthentic: String,
+    val subAuthentic: String,
+    val authChipName: String,
+    val firstUseDate: String,
+    val mainBsohPct: String,
+    val subBsohPct: String,
+    val mainAsocPct: String,
+    val subAsocPct: String,
+    val mainQrCode: String,
+    val subQrCode: String,
+    val dischargeLevel: String,
+    val fullStatusUsage: String,
+    val status: TestStatus,
+    val summary: String,
+    val diagnosisTitle: String,
+    val diagnosisDetail: String
+)
+
+data class RootSiliconNpuTspReport(
+    val socIdHwRev: String,
+    val cacheEccCorrectable: Int,
+    val cacheEccUncorrectable: Int,
+    val ddrVendorSize: String,
+    val ddrCalibration: String,
+    val npuClockCurMax: String,
+    val touchIcVendor: String,
+    val touchItoStatus: String,
+    val touchResetCount: Int,
+    val touchWetNoiseEvents: String,
+    val digitalHallCal: String,
+    val ufsChipSerial: String,
+    val ufsInitCount: String,
+    val ufsHealthHist: String,
+    val nfcHwCheck: String,
     val status: TestStatus,
     val summary: String,
     val diagnosisTitle: String,
@@ -431,14 +490,16 @@ data class FullRootAuditBundle(
     val cameraIsp: RootCameraIspReport? = null,
     val cellularDeep: RootCellularDeepReport? = null,
     val drmKeystore: RootDrmKeystoreReport? = null,
-    val audioCodec: RootAudioCodecReport? = null
+    val audioCodec: RootAudioCodecReport? = null,
+    val batteryAuth: RootBatteryAuthReport? = null,
+    val siliconNpuTsp: RootSiliconNpuTspReport? = null
 ) {
     val hasAnyResult: Boolean
         get() = battery != null || security != null || storage != null || socThermal != null ||
             modemImei != null || partsLog != null || powerDrain != null || memoryCrash != null ||
             rfChips != null || calibrationMech != null || usbLiquid != null || systemSlots != null ||
             chargerPmic != null || displayDeep != null || cameraIsp != null || cellularDeep != null ||
-            drmKeystore != null || audioCodec != null
+            drmKeystore != null || audioCodec != null || batteryAuth != null || siliconNpuTsp != null
 
     fun clearResults(): FullRootAuditBundle = copy(
         battery = null,
@@ -458,7 +519,9 @@ data class FullRootAuditBundle(
         cameraIsp = null,
         cellularDeep = null,
         drmKeystore = null,
-        audioCodec = null
+        audioCodec = null,
+        batteryAuth = null,
+        siliconNpuTsp = null
     )
 
     fun statusOf(section: RootSection): TestStatus? = when (section) {
@@ -480,6 +543,8 @@ data class FullRootAuditBundle(
         RootSection.CELLULAR_DEEP -> cellularDeep?.status
         RootSection.DRM_KEYSTORE -> drmKeystore?.status
         RootSection.AUDIO_CODEC -> audioCodec?.status
+        RootSection.BATTERY_AUTH -> batteryAuth?.status
+        RootSection.SILICON_NPU_TSP -> siliconNpuTsp?.status
     }
 }
 
@@ -719,6 +784,14 @@ object RootDiagnosticsEngine {
             RootSection.AUDIO_CODEC -> {
                 val r = auditAudioCodec()
                 base.copy(audioCodec = r) to TestResult(category = TestCategory.AUDIO, testName = section.title, status = r.status, measuredValue = r.summary)
+            }
+            RootSection.BATTERY_AUTH -> {
+                val r = auditBatteryAuth()
+                base.copy(batteryAuth = r) to TestResult(category = TestCategory.BATTERY, testName = section.title, status = r.status, measuredValue = r.summary)
+            }
+            RootSection.SILICON_NPU_TSP -> {
+                val r = auditSiliconNpuTsp()
+                base.copy(siliconNpuTsp = r) to TestResult(category = TestCategory.ROOT_AUDIT, testName = section.title, status = r.status, measuredValue = r.summary)
             }
         }
     }
@@ -1879,19 +1952,25 @@ object RootDiagnosticsEngine {
             B=/sys/class/power_supply/battery
             W=/sys/class/power_supply/wireless
             echo "U_ON=${'$'}(cat "${'$'}U/online" 2>/dev/null)"
-            echo "U_TYPE=${'$'}(cat "${'$'}U/real_type" "${'$'}U/usb_type" "${'$'}U/type" 2>/dev/null | head -n 1)"
+            echo "U_TYPE=${'$'}(cat "${'$'}B/charging_type" "${'$'}U/real_type" "${'$'}U/usb_type" "${'$'}U/type" 2>/dev/null | head -n 1)"
             echo "PD_ACT=${'$'}(cat "${'$'}U/pd_active" 2>/dev/null)"
+            echo "HV_CHG=${'$'}(cat "${'$'}B/hv_charger_status" 2>/dev/null)"
+            echo "DC_ST=${'$'}(cat "${'$'}B/direct_charging_status" 2>/dev/null)"
             echo "IN_LIM=${'$'}(cat "${'$'}U/input_current_limit" "${'$'}B/input_current_limit" "${'$'}U/current_max" 2>/dev/null | head -n 1)"
-            echo "U_VMAX=${'$'}(cat "${'$'}U/voltage_max" "${'$'}U/voltage_now" 2>/dev/null | head -n 1)"
+            echo "U_VMAX=${'$'}(cat "${'$'}U/voltage_max" "${'$'}B/batt_inbat_voltage" "${'$'}B/voltage_now" 2>/dev/null | head -n 1)"
             echo "U_CMAX=${'$'}(cat "${'$'}U/current_max" 2>/dev/null)"
             echo "CC_MAX=${'$'}(cat "${'$'}B/constant_charge_current_max" "${'$'}B/constant_charge_current" 2>/dev/null | head -n 1)"
+            echo "CUR_NOW=${'$'}(cat "${'$'}B/batt_current_ua_now" "${'$'}B/current_now" 2>/dev/null | head -n 1)"
+            echo "CUR_AVG=${'$'}(cat "${'$'}B/batt_current_ua_avg" "${'$'}B/current_avg" 2>/dev/null | head -n 1)"
             echo "W_ON=${'$'}(cat "${'$'}W/online" 2>/dev/null)"
             echo "W_VNOW=${'$'}(cat "${'$'}W/voltage_now" "${'$'}W/voltage_max" 2>/dev/null | head -n 1)"
             echo "W_CNOW=${'$'}(cat "${'$'}W/current_now" "${'$'}W/current_max" 2>/dev/null | head -n 1)"
             echo "W_MODE=${'$'}(cat "${'$'}B/wpc_op_mode" "${'$'}W/type" 2>/dev/null | head -n 1)"
             echo "B_RES=${'$'}(cat "${'$'}B/resistance" "${'$'}B/resistance_id" 2>/dev/null | head -n 1)"
             echo "B_STAT=${'$'}(cat "${'$'}B/status" 2>/dev/null)"
-            echo "B_MISC=${'$'}(cat "${'$'}B/batt_misc_event" "${'$'}B/batt_current_event" 2>/dev/null | head -n 1)"
+            echo "B_MISC=${'$'}(cat "${'$'}B/batt_misc_event" 2>/dev/null)"
+            echo "B_CUR_EV=${'$'}(cat "${'$'}B/batt_current_event" 2>/dev/null)"
+            echo "PS_ICS=${'$'}(ls /sys/class/power_supply 2>/dev/null | grep -iE 'charger|fuelgauge|limiter|pmic|bms' | head -n 5 | tr '\n' ', ')"
             """.trimIndent()
         )
         val kv = parseKeyValues(out)
@@ -1900,21 +1979,30 @@ object RootDiagnosticsEngine {
         val rawUsbType = kv["U_TYPE"].orEmpty()
         val usbType = Regex("\\[([^]]+)]").find(rawUsbType)?.groupValues?.getOrNull(1)
             ?: rawUsbType.ifBlank { "-" }
-        val pdActive = when (kv["PD_ACT"]) {
-            "2" -> "PPS Aktif"
-            "1" -> "USB PD Aktif"
-            "0" -> "Pasif"
-            else -> kv["PD_ACT"]?.ifBlank { "-" } ?: "-"
+        val pdActive = when {
+            kv["PD_ACT"] == "2" || kv["DC_ST"] == "1" -> "PPS / Direct Charge"
+            kv["PD_ACT"] == "1" || usbType.contains("PD", true) -> if (kv["HV_CHG"] == "1") "USB PD Hızlı Şarj" else "USB PD Aktif"
+            kv["HV_CHG"] == "1" -> "Hızlı Şarj (HV)"
+            kv["PD_ACT"] == "0" -> "Pasif"
+            else -> "Standart"
         }
+        val curNowMa = normalizeMa(kv["CUR_NOW"]?.toLongOrNull())
+        val curAvgMa = normalizeMa(kv["CUR_AVG"]?.toLongOrNull())
         val inLimitMa = normalizeMa(kv["IN_LIM"]?.toLongOrNull())
         val maxVoltMv = normalizeMv(kv["U_VMAX"]?.toLongOrNull())
         val maxCurMa = normalizeMa(kv["U_CMAX"]?.toLongOrNull())
         val ccMaxMa = normalizeMa(kv["CC_MAX"]?.toLongOrNull())
+        val chargerIcs = kv["PS_ICS"]?.trimEnd(',', ' ')?.ifBlank { "-" } ?: "-"
 
         val wOnline = kv["W_ON"] == "1"
         val wVoltMv = normalizeMv(kv["W_VNOW"]?.toLongOrNull())
         val wCurMa = normalizeMa(kv["W_CNOW"]?.toLongOrNull())
-        val wMode = kv["W_MODE"]?.ifBlank { "-" } ?: "-"
+        val wMode = when (kv["W_MODE"]) {
+            "0" -> "Hazır (Pasif)"
+            "1" -> "Qi Standart"
+            "2" -> "Hızlı Kablosuz"
+            else -> kv["W_MODE"]?.ifBlank { "-" } ?: "-"
+        }
 
         val resRaw = kv["B_RES"]?.toLongOrNull()
         val resText = when {
@@ -1923,23 +2011,34 @@ object RootDiagnosticsEngine {
             else -> "$resRaw mΩ"
         }
         val chgStatus = kv["B_STAT"]?.ifBlank { "-" } ?: "-"
-        val miscVal = kv["B_MISC"]?.trim() ?: ""
-        val miscCode = parseHexOrInt(miscVal) ?: 0
-        val miscText = if (miscVal.isBlank() || miscCode == 0) "Normal (0x0)" else miscVal
+        val curEvent = parseHexOrInt(kv["B_CUR_EV"]) ?: 0
+        val miscCode = parseHexOrInt(kv["B_MISC"]) ?: 0
+        val waterFlag = (miscCode and 0x20) != 0
+        val battDiscFlag = (miscCode and 0x80) != 0
+        val miscText = when {
+            waterFlag -> "Nem uyarısı (0x${miscCode.toString(16)})"
+            battDiscFlag -> "Pil bağlantı kopması (0x${miscCode.toString(16)})"
+            curEvent != 0 -> "Akım olayı: 0x${curEvent.toString(16)}"
+            else -> "Normal (0x0)"
+        }
 
         val issues = mutableListOf<String>()
-        if (miscCode > 0) issues += "PMIC olay bayrağı aktif ($miscVal)."
+        if (waterFlag) issues += "Şarj devresi nem uyarısı veriyor."
+        if (battDiscFlag) issues += "Pil bağlantı kopma bayrağı aktif."
+        if (curEvent != 0) issues += "Anormal şarj akımı bayrağı: 0x${curEvent.toString(16)}."
         if (usbOnline && inLimitMa != null && inLimitMa in 1..400) {
             issues += "Giriş akımı düşük sınırlanmış ($inLimitMa mA)."
         }
 
-        val hasAny = usbType != "-" || inLimitMa != null || ccMaxMa != null || chgStatus != "-"
+        val hasAny = usbType != "-" || curNowMa != null || inLimitMa != null || chgStatus != "-"
         val status = when {
+            waterFlag || battDiscFlag -> TestStatus.FAIL
             issues.isNotEmpty() -> TestStatus.WARN
             hasAny -> TestStatus.PASS
             else -> TestStatus.WARN
         }
         val diagTitle = when {
+            status == TestStatus.FAIL -> "Şarj devresi hatası"
             issues.isNotEmpty() -> "PMIC şarj uyarısı"
             hasAny -> "Şarj devresi normal"
             else -> "PMIC verisi sınırlı"
@@ -1952,23 +2051,26 @@ object RootDiagnosticsEngine {
                 wOnline -> "Kablosuz ($wMode)"
                 else -> "Batarya"
             }
-            "Kaynak: $activeSrc, durum: $chgStatus, PD: $pdActive."
+            "Kaynak: $activeSrc, $chgStatus, $pdActive."
         }
 
         val summary = buildList {
-            if (usbOnline) add("USB $usbType") else if (wOnline) add("Kablosuz") else add("Deşarj")
-            inLimitMa?.let { add("Limit $it mA") }
-            if (pdActive != "-" && pdActive != "Pasif") add(pdActive)
+            if (usbOnline) add(usbType) else if (wOnline) add("Kablosuz") else add("Deşarj")
+            curNowMa?.let { add("$it mA") }
+            if (pdActive != "Pasif" && pdActive != "Standart") add(pdActive)
         }.joinToString(", ").ifBlank { chgStatus }
 
         return RootChargerPmicReport(
             usbOnline = usbOnline,
             usbType = usbType,
             pdActive = pdActive,
+            currentNowMa = curNowMa,
+            currentAvgMa = curAvgMa,
             inputCurrentLimitMa = inLimitMa,
             maxVoltageMv = maxVoltMv,
             maxCurrentMa = maxCurMa,
             constantChargeCurrentMa = ccMaxMa,
+            chargerIcs = chargerIcs,
             wirelessOnline = wOnline,
             wirelessVoltageMv = wVoltMv,
             wirelessCurrentMa = wCurMa,
@@ -1988,19 +2090,36 @@ object RootDiagnosticsEngine {
         val out = runCmd(
             """
             echo "D_CNT=${'$'}(dumpsys display 2>/dev/null | grep -c 'DisplayDeviceInfo{')"
+            echo "D_INFO=${'$'}(dumpsys display 2>/dev/null | grep -m 1 'DisplayDeviceInfo{' | head -c 520)"
             echo "D_MODE=${'$'}(dumpsys display 2>/dev/null | grep -m 1 'mActiveMode=' | head -c 140)"
-            echo "D_MODES=${'$'}(dumpsys display 2>/dev/null | grep -m 1 'supportedModes=' | head -c 260)"
-            echo "D_HDR=${'$'}(dumpsys display 2>/dev/null | grep -m 1 'hdrCapabilities' | head -c 180)"
+            echo "D_HDR=${'$'}(dumpsys display 2>/dev/null | grep -m 1 'hdrCapabilities' | head -c 220)"
             echo "D_COLOR=${'$'}(dumpsys display 2>/dev/null | grep -m 1 'colorMode' | head -c 120)"
             echo "D_WCG=${'$'}(dumpsys display 2>/dev/null | grep -m 1 'isWideColorGamut' | head -c 80)"
-            for b in /sys/class/backlight/*; do
-              if [ -r "${'$'}b/brightness" ]; then
-                echo "BL_CUR=${'$'}(cat "${'$'}b/actual_brightness" "${'$'}b/brightness" 2>/dev/null | head -n 1)"
-                echo "BL_MAX=${'$'}(cat "${'$'}b/max_brightness" 2>/dev/null)"
-                break
+            for b in /sys/class/backlight/*-backlight /sys/class/backlight/*; do
+              if [ -r "${'$'}b/max_brightness" ]; then
+                MX=${'$'}(cat "${'$'}b/max_brightness" 2>/dev/null)
+                CUR=${'$'}(cat "${'$'}b/actual_brightness" "${'$'}b/brightness" 2>/dev/null | head -n 1)
+                if [ -n "${'$'}MX" ] && [ "${'$'}MX" -gt 0 ] 2>/dev/null; then
+                  if [ "${'$'}CUR" -gt 0 ] 2>/dev/null; then
+                    echo "BL_CUR=${'$'}CUR"
+                    echo "BL_MAX=${'$'}MX"
+                    break
+                  elif [ -z "${'$'}FALL_MX" ]; then
+                    FALL_CUR="${'$'}CUR"
+                    FALL_MX="${'$'}MX"
+                  fi
+                fi
               fi
             done
-            echo "HBM=${'$'}(cat /sys/class/lcd/panel/hbm_mode /sys/class/backlight/*/hbm_mode 2>/dev/null | head -n 1)"
+            if [ -n "${'$'}FALL_MX" ]; then
+              echo "BL_FALL_CUR=${'$'}FALL_CUR"
+              echo "BL_FALL_MAX=${'$'}FALL_MX"
+            fi
+            echo "CONN=${'$'}(cat /sys/class/lcd/panel/conn_det 2>/dev/null | head -n 1)"
+            echo "DDI=${'$'}(cat /sys/class/lcd/panel/SVC_OCTA_DDI_CHIPID 2>/dev/null | head -n 1)"
+            echo "P1_NAME=${'$'}(cat /sys/class/lcd/panel1/panel_name 2>/dev/null | head -n 1)"
+            echo "P1_DATE=${'$'}(cat /sys/class/lcd/panel1/manufacture_date 2>/dev/null | head -n 1)"
+            echo "HBM=${'$'}(cat /sys/class/lcd/panel/local_hbm /sys/class/lcd/panel/hbm_mode 2>/dev/null | head -n 1)"
             echo "AOD=${'$'}(cat /sys/class/lcd/panel/alpm 2>/dev/null | head -n 1)"
             echo "MDNIE=${'$'}(cat /sys/class/mdnie/mdnie/mode 2>/dev/null | head -n 1)"
             """.trimIndent()
@@ -2008,26 +2127,37 @@ object RootDiagnosticsEngine {
         val kv = parseKeyValues(out)
 
         val dispCount = (kv["D_CNT"]?.toIntOrNull() ?: 1).coerceAtLeast(1)
-        val activeModeRaw = kv["D_MODE"].orEmpty()
-        val resMatch = Regex("width=(\\d+), height=(\\d+)").find(activeModeRaw)
-        val fpsMatch = Regex("fps=([0-9.]+)").find(activeModeRaw)
-        val activeRes = if (resMatch != null) {
-            val w = resMatch.groupValues[1]
-            val h = resMatch.groupValues[2]
-            val fps = fpsMatch?.groupValues?.getOrNull(1)?.toFloatOrNull()?.roundToInt()?.let { ", $it Hz" } ?: ""
-            "${w}x${h}$fps"
-        } else "-"
+        val infoRaw = kv["D_INFO"].orEmpty()
+        val modeRaw = kv["D_MODE"].orEmpty()
 
-        val rates = Regex("fps=([0-9.]+)").findAll(kv["D_MODES"].orEmpty())
-            .mapNotNull { it.groupValues[1].toFloatOrNull()?.roundToInt() }
-            .distinct()
-            .sorted()
-            .toList()
-        val ratesText = if (rates.isNotEmpty()) rates.joinToString(" / ") { "$it Hz" } else "-"
+        val activeRes = run {
+            val m1 = Regex("(\\d{3,4})\\s*x\\s*(\\d{3,4})").find(infoRaw)
+            val fps1 = Regex("renderFrameRate\\s+([0-9.]+)").find(infoRaw)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.roundToInt()
+            if (m1 != null) {
+                val fpsStr = fps1?.let { ", $it Hz" } ?: ""
+                "${m1.groupValues[1]}x${m1.groupValues[2]}$fpsStr"
+            } else {
+                val m2 = Regex("width=(\\d+), height=(\\d+)").find(modeRaw)
+                val fps2 = Regex("fps=([0-9.]+)").find(modeRaw)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.roundToInt()
+                if (m2 != null) "${m2.groupValues[1]}x${m2.groupValues[2]}${fps2?.let { ", $it Hz" } ?: ""}" else "-"
+            }
+        }
 
-        val hdrRaw = kv["D_HDR"].orEmpty()
-        val hdrTypes = Regex("supportedHdrTypes=\\[([^]]*)]").find(hdrRaw)?.groupValues?.getOrNull(1).orEmpty()
-            .split(',').mapNotNull { it.trim().toIntOrNull() }.map { code ->
+        val rates = run {
+            val listStr = Regex("supportedRefreshRates\\s*\\[([^]]+)]").find(infoRaw)?.groupValues?.getOrNull(1)
+            val parsed = if (listStr != null) {
+                listStr.split(',').mapNotNull { it.trim().toFloatOrNull()?.roundToInt() }.distinct().sorted()
+            } else {
+                Regex("fps=([0-9.]+)").findAll(infoRaw).mapNotNull { it.groupValues[1].toFloatOrNull()?.roundToInt() }.distinct().sorted().toList()
+            }
+            if (parsed.size > 5) "${parsed.first()} .. ${parsed.last()} Hz (${parsed.size} mod)"
+            else if (parsed.isNotEmpty()) parsed.joinToString(" / ") { "$it Hz" }
+            else "-"
+        }
+
+        val hdrSource = (kv["D_HDR"].orEmpty() + " " + infoRaw)
+        val hdrTypes = Regex("supportedHdrTypes=\\[([^]]*)]").find(hdrSource)?.groupValues?.getOrNull(1).orEmpty()
+            .split(',').mapNotNull { it.trim().toIntOrNull() }.distinct().map { code ->
                 when (code) {
                     1 -> "Dolby Vision"
                     2 -> "HDR10"
@@ -2036,20 +2166,33 @@ object RootDiagnosticsEngine {
                     else -> "HDR #$code"
                 }
             }
-        val hdrMaxLum = Regex("maxLuminance=([0-9.]+)").find(hdrRaw)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.roundToInt()
+        val hdrMaxLum = Regex("maxLuminance=([0-9.]+)").find(hdrSource)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.roundToInt()
         val hdrText = buildList {
             if (hdrTypes.isNotEmpty()) add(hdrTypes.joinToString(", "))
             hdrMaxLum?.takeIf { it > 0 }?.let { add("$it nit") }
         }.joinToString(" · ").ifBlank { "SDR" }
 
         val wcgText = when {
-            kv["D_WCG"]?.contains("true", true) == true -> "DCI-P3 Destekli"
+            kv["D_WCG"]?.contains("true", true) == true || hdrTypes.isNotEmpty() -> "DCI-P3 Destekli"
             kv["D_WCG"]?.contains("false", true) == true -> "sRGB"
             else -> "-"
         }
-        val blCur = kv["BL_CUR"]
-        val blMax = kv["BL_MAX"]
+        val blCur = kv["BL_CUR"] ?: kv["BL_FALL_CUR"]
+        val blMax = kv["BL_MAX"] ?: kv["BL_FALL_MAX"]
         val blText = if (!blCur.isNullOrBlank() && !blMax.isNullOrBlank()) "$blCur / $blMax" else "-"
+
+        val connDet = kv["CONN"]?.trim()?.let {
+            when {
+                it.equals("connected", true) -> "Bağlı"
+                it.equals("disconnected", true) -> "Kopuk"
+                else -> it
+            }
+        } ?: "-"
+        val ddiChip = kv["DDI"]?.trim()?.ifBlank { "-" } ?: "-"
+        val secondaryPanel = buildList {
+            kv["P1_NAME"]?.takeIf { it.isNotBlank() }?.let { add(it) }
+            kv["P1_DATE"]?.takeIf { it.isNotBlank() }?.let { add(formatPanelDate(it)) }
+        }.joinToString(", ").ifBlank { "-" }
 
         val colorModeCode = Regex("colorMode=(-?\\d+)").find(kv["D_COLOR"].orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
         val colorModeText = when (colorModeCode) {
@@ -2060,15 +2203,33 @@ object RootDiagnosticsEngine {
             else -> "Mod $colorModeCode"
         }
 
-        val hbmText = kv["HBM"]?.ifBlank { "-" } ?: "-"
-        val aodText = kv["AOD"]?.ifBlank { "-" } ?: "-"
+        val hbmText = when (kv["HBM"]) {
+            "0" -> "Hazır (Kapalı)"
+            "1" -> "Aktif"
+            else -> kv["HBM"]?.ifBlank { "-" } ?: "-"
+        }
+        val aodText = when (kv["AOD"]) {
+            "0" -> "Normal"
+            "1", "2" -> "ALPM / AOD"
+            else -> kv["AOD"]?.ifBlank { "-" } ?: "-"
+        }
         val mdnieText = kv["MDNIE"]?.ifBlank { "-" } ?: "-"
 
         val hasData = activeRes != "-" || blText != "-" || hdrTypes.isNotEmpty()
-        val status = if (hasData) TestStatus.PASS else TestStatus.WARN
-        val diagTitle = if (hasData) "Ekran hattı doğrulandı" else "Ekran verisi sınırlı"
-        val diagDetail = if (hasData) {
+        val status = when {
+            connDet == "Kopuk" -> TestStatus.FAIL
+            hasData -> TestStatus.PASS
+            else -> TestStatus.WARN
+        }
+        val diagTitle = when (status) {
+            TestStatus.FAIL -> "Panel konnektör hatası"
+            TestStatus.PASS -> "Ekran hattı doğrulandı"
+            else -> "Ekran verisi sınırlı"
+        }
+        val diagDetail = if (status == TestStatus.PASS) {
             "$dispCount ekran, $activeRes, $hdrText."
+        } else if (connDet == "Kopuk") {
+            "Panel bağlantı pini kopuk bildiriyor."
         } else {
             "dumpsys display ayrıntısı okunamadı."
         }
@@ -2076,10 +2237,13 @@ object RootDiagnosticsEngine {
         return RootDisplayDeepReport(
             displayCount = dispCount,
             activeResolution = activeRes,
-            supportedRefreshRates = ratesText,
+            supportedRefreshRates = rates,
             hdrCapabilities = hdrText,
             wideColorGamut = wcgText,
             backlightCurrentMax = blText,
+            panelConnStatus = connDet,
+            ddiChipId = ddiChip,
+            secondaryPanelInfo = secondaryPanel,
             hbmMode = hbmText,
             colorMode = colorModeText,
             aodState = aodText,
@@ -2098,51 +2262,60 @@ object RootDiagnosticsEngine {
     fun auditCameraIsp(): RootCameraIspReport {
         val out = runCmd(
             """
-            echo "CAM_CNT=${'$'}(dumpsys media.camera 2>/dev/null | grep -cE '^== Camera device [0-9]+|Camera [0-9]+ information:')"
-            echo "CAM_HAL=${'$'}(dumpsys media.camera 2>/dev/null | grep -m 1 -iE 'provider|ICameraProvider|HAL' | head -c 120)"
-            echo "CAM_CLI=${'$'}(dumpsys media.camera 2>/dev/null | grep -cE 'Device [0-9]+ is open|Active Client')"
+            echo "CAM_NUM=${'$'}(dumpsys media.camera 2>/dev/null | grep -m 1 'Number of camera devices:' | awk '{print ${'$'}NF}')"
+            echo "CAM_OPEN=${'$'}(dumpsys media.camera 2>/dev/null | grep -cE 'Device [0-9]+ is open')"
+            echo "CAM_HAL=${'$'}(service list 2>/dev/null | grep -m 1 'ICameraProvider' | awk '{print ${'$'}2}' | tr -d ':')"
+            echo "CAM_IDS=${'$'}(cat /sys/class/camera/rear/supported_cameraIds 2>/dev/null | head -n 1)"
             echo "CAM_CONC=${'$'}(dumpsys media.camera 2>/dev/null | grep -m 1 -i 'concurrent' | head -c 100)"
-            echo "OIS_FW=${'$'}(cat /sys/class/camera/ois/ois_fwver /sys/class/camera/ois/fw_version 2>/dev/null | head -n 1)"
-            echo "OIS_CHK=${'$'}(cat /sys/class/camera/ois/check_ois /sys/class/camera/ois/ois_rawdata 2>/dev/null | head -n 1)"
-            echo "RCAM_FW=${'$'}(cat /sys/class/camera/rear/rear_camfw /sys/class/camera/rear/rear_sensorid 2>/dev/null | head -n 1)"
-            echo "FCAM_FW=${'$'}(cat /sys/class/camera/front/front_camfw /sys/class/camera/front/front_sensorid 2>/dev/null | head -n 1)"
+            echo "OIS_FW=${'$'}(cat /sys/class/camera/ois/oisfw /sys/class/camera/ois/ois_fwver 2>/dev/null | head -n 1)"
+            echo "OIS_VAL=${'$'}(cat /sys/class/camera/ois/check_ois_valid /sys/class/camera/ois/check_ois 2>/dev/null | head -n 1)"
+            echo "OIS_RST=${'$'}(cat /sys/class/camera/ois/reset_check 2>/dev/null | head -n 1)"
+            echo "RCAM_FW=${'$'}(cat /sys/class/camera/rear/rear_camfw_full /sys/class/camera/rear/rear_camfw 2>/dev/null | head -n 1)"
+            echo "RCAM_MID=${'$'}(cat /sys/class/camera/rear/rear_moduleid 2>/dev/null | head -n 1)"
+            echo "RCAM_CAL=${'$'}(cat /sys/class/camera/rear/rear_calcheck 2>/dev/null | head -n 1)"
+            echo "FCAM_FW=${'$'}(cat /sys/class/camera/front/front_camfw 2>/dev/null | head -n 1)"
             echo "FLASH=${'$'}(ls /sys/class/leds 2>/dev/null | grep -iE 'torch|flash' | tr '\n' ', ')"
             """.trimIndent()
         )
         val kv = parseKeyValues(out)
 
-        val camCount = kv["CAM_CNT"]?.toIntOrNull() ?: 0
-        val halText = kv["CAM_HAL"]?.trim()?.take(80)?.ifBlank { "Camera2 HAL" } ?: "Camera2 HAL"
-        val activeClients = kv["CAM_CLI"]?.toIntOrNull() ?: 0
-        val oisFw = kv["OIS_FW"]?.trim()?.ifBlank { "-" } ?: "-"
-        val oisChkRaw = kv["OIS_CHK"]?.trim().orEmpty()
-        val oisFailed = oisChkRaw.contains("FAIL", true) || oisChkRaw.contains("NG", true)
+        val camCount = kv["CAM_NUM"]?.toIntOrNull() ?: 0
+        val physicalIds = kv["CAM_IDS"]?.trim()?.ifBlank { "-" } ?: "-"
+        val halText = kv["CAM_HAL"]?.trim()?.substringAfterLast('.')?.ifBlank { "Camera2 HAL" } ?: "Camera2 HAL"
+        val activeClients = kv["CAM_OPEN"]?.toIntOrNull() ?: 0
+        val oisFw = kv["OIS_FW"]?.trim()?.split(Regex("\\s+"))?.distinct()?.joinToString(" ")?.ifBlank { "-" } ?: "-"
+        val oisValRaw = kv["OIS_VAL"]?.trim().orEmpty()
+        val oisResets = kv["OIS_RST"]?.trim()?.toIntOrNull() ?: 0
+        val oisFailed = oisValRaw.contains("FAIL", true) || oisValRaw.contains("NG", true)
         val oisStatus = when {
-            oisChkRaw.isNotBlank() -> oisChkRaw.take(48)
+            oisValRaw == "0,0,0" || oisValRaw == "0" -> "Normal ($oisValRaw)"
+            oisValRaw.isNotBlank() -> oisValRaw.take(40)
             oisFw != "-" -> "Aktif"
             else -> "-"
         }
-        val rearFw = kv["RCAM_FW"]?.trim()?.take(48)?.ifBlank { "-" } ?: "-"
-        val frontFw = kv["FCAM_FW"]?.trim()?.take(48)?.ifBlank { "-" } ?: "-"
+        val rearFw = kv["RCAM_FW"]?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.ifBlank { "-" } ?: "-"
+        val rearModId = kv["RCAM_MID"]?.trim()?.ifBlank { "-" } ?: "-"
+        val rearCal = kv["RCAM_CAL"]?.trim()?.split(Regex("\\s+"))?.distinct()?.joinToString(", ")?.ifBlank { "-" } ?: "-"
+        val frontFw = kv["FCAM_FW"]?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.ifBlank { "-" } ?: "-"
         val flashDrv = kv["FLASH"]?.trimEnd(',', ' ')?.ifBlank { "Camera2 Torch" } ?: "Camera2 Torch"
         val concurrent = if (!kv["CAM_CONC"].isNullOrBlank()) "Destekli" else "-"
 
         val status = when {
             oisFailed -> TestStatus.FAIL
             camCount == 0 && rearFw == "-" -> TestStatus.WARN
-            activeClients > 0 -> TestStatus.WARN
+            activeClients > 0 || oisResets >= 5 -> TestStatus.WARN
             else -> TestStatus.PASS
         }
         val diagTitle = when {
             oisFailed -> "OIS modül hatası"
             activeClients > 0 -> "Açık kamera oturumu var"
-            status == TestStatus.PASS -> "Kamera ISP ve sürücüler aktif"
+            status == TestStatus.PASS -> "Kamera ISP ve OIS sağlam"
             else -> "Kamera HAL verisi sınırlı"
         }
         val diagDetail = when {
-            oisFailed -> "OIS kontrolü hata döndürdü: $oisChkRaw."
-            activeClients > 0 -> "$activeClients aktif kamera istemcisi açık."
-            else -> "$camCount mantıksal kamera, OIS: $oisStatus, flaş: $flashDrv."
+            oisFailed -> "OIS kontrolü hata döndürdü: $oisValRaw."
+            activeClients > 0 -> "$activeClients aktif kamera oturumu açık."
+            else -> "$camCount mantıksal kamera, OIS $oisFw ($oisStatus), kalibrasyon $rearCal."
         }
 
         val summary = buildList {
@@ -2154,10 +2327,14 @@ object RootDiagnosticsEngine {
         return RootCameraIspReport(
             halService = halText,
             cameraDeviceCount = camCount,
+            physicalSensorIds = physicalIds,
             activeClients = activeClients,
             oisFirmware = oisFw,
             oisStatus = oisStatus,
+            oisResets = oisResets,
             rearCamFirmware = rearFw,
+            rearModuleId = rearModId,
+            rearCalCheck = rearCal,
             frontCamFirmware = frontFw,
             flashDriver = flashDrv,
             concurrentSupport = concurrent,
@@ -2175,31 +2352,36 @@ object RootDiagnosticsEngine {
             "ro.telephony.sim_slots.count",
             "gsm.operator.numeric",
             "persist.dbg.ims_volte_enable",
-            "persist.dbg.wfc_avail_ovr"
+            "persist.dbg.wfc_avail_ovr",
+            "persist.sys.ims.supportmmtel1",
+            "persist.ril.esim.slotswitch",
+            "ril.5g_rf",
+            "ril.enabled_5g_rf"
         )
         val out = runCmd(
             """
-            echo "SVC=${'$'}(dumpsys telephony.registry 2>/dev/null | grep -m 1 'mServiceState=' | head -c 420)"
-            echo "SIG=${'$'}(dumpsys telephony.registry 2>/dev/null | grep -m 1 'mSignalStrength=' | head -c 380)"
-            echo "IMS=${'$'}(dumpsys ims 2>/dev/null | grep -iE 'volte|vowifi|registered|FEATURE_VOICE|CAPABILITY_TYPE_VOICE' | head -n 4 | tr '\n' '; ' | head -c 220)"
-            echo "EUICC=${'$'}(dumpsys euicc_controller 2>/dev/null | grep -iE 'EuiccCard|isEnabled|mCardId|profile' | head -n 4 | tr '\n' '; ' | head -c 200)"
+            echo "SVC=${'$'}(dumpsys telephony.registry 2>/dev/null | grep -m 1 'mServiceState=' | head -c 520)"
+            echo "SIG=${'$'}(dumpsys telephony.registry 2>/dev/null | grep -m 1 'mSignalStrength=' | head -c 420)"
+            echo "IMS_BND=${'$'}(dumpsys phone 2>/dev/null | grep -m 1 'ImsServiceController:' | head -c 260)"
+            echo "EUICC_EC=${'$'}(dumpsys econtroller 2>/dev/null | grep -m 1 -iE 'AvailableState|EuiccConnector' | head -c 160)"
+            echo "EUICC_OLD=${'$'}(dumpsys euicc_controller 2>/dev/null | grep -m 1 -iE 'EuiccCard|isEnabled' | head -c 120)"
             echo "SUBS=${'$'}(dumpsys isub 2>/dev/null | grep -c 'SubscriptionInfo')"
             """.trimIndent()
         )
         val kv = parseKeyValues(out)
         val svc = kv["SVC"].orEmpty()
         val sig = kv["SIG"].orEmpty()
-        val ims = kv["IMS"].orEmpty()
-        val euicc = kv["EUICC"].orEmpty()
+        val imsBnd = kv["IMS_BND"].orEmpty()
+        val euiccRaw = kv["EUICC_EC"].orEmpty() + " " + kv["EUICC_OLD"].orEmpty()
 
-        val nrState = Regex("nrState=([A-Z_]+)").find(svc)?.groupValues?.getOrNull(1)?.let {
-            when (it) {
-                "CONNECTED" -> "5G Bağlı"
-                "NOT_RESTRICTED" -> "5G Hazır"
-                "RESTRICTED" -> "5G Kısıtlı"
-                else -> it
-            }
-        } ?: "LTE / 4G"
+        val dataTech = Regex("getRilDataRadioTechnology=\\d+\\(([^)]+)\\)").find(svc)?.groupValues?.getOrNull(1)
+        val nrStateRaw = Regex("nrState=([A-Z_]+)").find(svc)?.groupValues?.getOrNull(1)
+        val nrState = when {
+            nrStateRaw == "CONNECTED" || dataTech?.contains("NR", true) == true -> "5G Bağlı"
+            nrStateRaw == "NOT_RESTRICTED" -> "5G Hazır"
+            props["ril.enabled_5g_rf"] == "1" || props["ril.5g_rf"] == "1" -> "${dataTech ?: "LTE"} (5G RF Hazır)"
+            else -> dataTech ?: "LTE / 4G"
+        }
 
         val rsrp = Regex("rsrp=(-?\\d+)").find(sig)?.groupValues?.getOrNull(1)
             ?.takeIf { it != "2147483647" }?.let { "$it dBm" } ?: "-"
@@ -2207,16 +2389,23 @@ object RootDiagnosticsEngine {
             ?.takeIf { it != "2147483647" }?.let { "$it dB" } ?: "-"
         val sinr = Regex("(?:rssnr|ssSinr)=(-?\\d+)").find(sig)?.groupValues?.getOrNull(1)
             ?.takeIf { it != "2147483647" }?.let { "$it dB" } ?: "-"
-        val bw = Regex("mCellBandwidthKhz=\\[([^]]+)]").find(svc)?.groupValues?.getOrNull(1)
-            ?.takeIf { it.isNotBlank() && it != "0" }?.let { "$it kHz" } ?: "-"
+        val chNum = Regex("mChannelNumber=(\\d+)").find(svc)?.groupValues?.getOrNull(1) ?: "-"
+
+        val bwList = Regex("mCellBandwidths=\\[([^]]+)]").find(svc)?.groupValues?.getOrNull(1)
+            ?.split(',')?.mapNotNull { it.trim().toIntOrNull() }?.filter { it > 0 }.orEmpty()
+        val bw = if (bwList.isNotEmpty()) {
+            val totalMhz = bwList.sum() / 1000
+            if (bwList.size > 1) "${bwList.size}CA · $totalMhz MHz" else "$totalMhz MHz"
+        } else "-"
 
         val volte = when {
-            ims.contains("CAPABILITY_TYPE_VOICE", true) || ims.contains("registered", true) -> "Aktif"
-            props["persist.dbg.ims_volte_enable"] == "1" -> "Destekli"
+            imsBnd.contains("isBound=true", true) && imsBnd.contains("MMTEL", true) -> "Aktif (IMS Bağlı)"
+            props["persist.sys.ims.supportmmtel1"] == "1" || props["persist.dbg.ims_volte_enable"] == "1" -> "Destekli"
             else -> "-"
         }
         val vowifi = when {
-            ims.contains("vowifi", true) || props["persist.dbg.wfc_avail_ovr"] == "1" -> "Destekli"
+            props["persist.dbg.wfc_avail_ovr"] == "1" -> "Aktif"
+            imsBnd.contains("RCS", true) -> "IMS / RCS Hazır"
             else -> "-"
         }
         val simSlots = props["ro.telephony.sim_slots.count"]
@@ -2226,8 +2415,8 @@ object RootDiagnosticsEngine {
                 else -> "-"
             }
         val esimSupported = when {
-            euicc.contains("isEnabled=true", true) || euicc.contains("EuiccCard", true) -> "Var"
-            euicc.isNotBlank() -> "Mevcut"
+            euiccRaw.contains("AvailableState", true) || euiccRaw.contains("EuiccConnector", true) ||
+                euiccRaw.contains("isEnabled=true", true) || !props["persist.ril.esim.slotswitch"].isNullOrBlank() -> "Var (eUICC Aktif)"
             else -> "Yok"
         }
         val subCount = kv["SUBS"]?.toIntOrNull() ?: 0
@@ -2235,22 +2424,18 @@ object RootDiagnosticsEngine {
         val mccMnc = props["gsm.operator.numeric"]?.ifBlank { "-" } ?: "-"
 
         val inService = svc.contains("IN_SERVICE")
-        val status = when {
-            inService -> TestStatus.PASS
-            svc.isNotBlank() -> TestStatus.WARN
-            else -> TestStatus.WARN
-        }
-        val diagTitle = if (inService) "Şebeke bağlantısı aktif" else "Hücresel şebeke yok"
+        val status = if (inService) TestStatus.PASS else TestStatus.WARN
+        val diagTitle = if (inService) "Şebeke ve IMS aktif" else "Hücresel şebeke yok"
         val diagDetail = if (inService) {
-            "$nrState, RSRP $rsrp, VoLTE $volte, eSIM $esimSupported."
+            "$nrState, bant $bw, RSRP $rsrp, VoLTE $volte, eSIM $esimSupported."
         } else {
             "SIM takılı değil veya uçak modunda olabilir."
         }
 
         val summary = buildList {
             add(nrState)
+            if (bw != "-") add(bw)
             if (rsrp != "-") add(rsrp)
-            if (esimSupported == "Var") add("eSIM")
         }.joinToString(", ")
 
         return RootCellularDeepReport(
@@ -2258,6 +2443,7 @@ object RootDiagnosticsEngine {
             rsrpDbm = rsrp,
             rsrqDb = rsrq,
             sinrDb = sinr,
+            channelNumber = chNum,
             cellBandwidth = bw,
             volteStatus = volte,
             vowifiStatus = vowifi,
@@ -2282,16 +2468,23 @@ object RootDiagnosticsEngine {
         )
         val out = runCmd(
             """
-            echo "WV_LVL=${'$'}(dumpsys media.drm 2>/dev/null | grep -m 1 -iE 'securityLevel|security_level' | head -c 80)"
-            echo "WV_VER=${'$'}(dumpsys media.drm 2>/dev/null | grep -m 1 -iE 'Widevine|OEMCrypto|version:' | head -c 100)"
-            echo "WV_SYS=${'$'}(dumpsys media.drm 2>/dev/null | grep -m 1 -i 'systemId' | head -c 60)"
-            echo "PR_DRM=${'$'}(dumpsys media.drm 2>/dev/null | grep -m 1 -i 'PlayReady' | head -c 60)"
-            echo "KM_SVC=${'$'}(service list 2>/dev/null | grep -iE 'keymint|keymaster' | head -n 2 | tr '\n' '; ' | head -c 140)"
+            WV_OUT=${'$'}(dumpsys android.hardware.drm.IDrmFactory/widevine 2>/dev/null)
+            if [ -z "${'$'}WV_OUT" ]; then WV_OUT=${'$'}(dumpsys media.drm 2>/dev/null); fi
+            echo "WV_LVL=${'$'}(printf '%s\n' "${'$'}WV_OUT" | grep -m 1 -iE 'default_security_level|securityLevel|security_level' | head -c 80)"
+            echo "WV_API=${'$'}(printf '%s\n' "${'$'}WV_OUT" | grep -m 1 -iE 'version_major_oemcrypto_api|OEMCrypto|version:' | head -c 80)"
+            echo "WV_SYS=${'$'}(printf '%s\n' "${'$'}WV_OUT" | grep -m 1 -iE 'system_id|systemId' | head -c 60)"
+            echo "WV_HDCP=${'$'}(printf '%s\n' "${'$'}WV_OUT" | grep -m 1 -i 'hdcp_level_max' | head -c 60)"
+            echo "WV_PROV=${'$'}(printf '%s\n' "${'$'}WV_OUT" | grep -m 1 -i 'provisioning_model' | head -c 60)"
+            echo "WV_PROD=${'$'}(printf '%s\n' "${'$'}WV_OUT" | grep -m 1 -i 'production_ready' | head -c 60)"
+            echo "WV_BUILD=${'$'}(printf '%s\n' "${'$'}WV_OUT" | grep -m 1 -i 'oemcrypto_build_info' | head -c 260)"
+            echo "PR_DRM=${'$'}(service list 2>/dev/null | grep -m 1 -i 'playready')"
+            echo "KM_SVC=${'$'}(service list 2>/dev/null | grep -iE 'IKeyMintDevice|IKeymasterDevice' | tr '\n' '; ' | head -c 220)"
             echo "SB_FEAT=${'$'}(pm list features 2>/dev/null | grep -m 1 'strongbox_keystore')"
             echo "TEE=${'$'}(ps -A 2>/dev/null | grep -oE 'qseecomd|tzdaemon|teegris|trusty|beanpod|mcDriverDaemon|tee-supplicant' | sort -u | tr '\n' ', ')"
             """.trimIndent()
         )
         val kv = parseKeyValues(out)
+        val buildMap = parseJsonStringMap(kv["WV_BUILD"].orEmpty())
 
         val wvRaw = kv["WV_LVL"].orEmpty()
         val wvLevel = when {
@@ -2300,18 +2493,38 @@ object RootDiagnosticsEngine {
             wvRaw.contains("L3", true) -> "L3"
             else -> "-"
         }
-        val wvVer = kv["WV_VER"]?.trim()?.take(48)?.ifBlank { "-" } ?: "-"
+        val apiNum = Regex("(\\d+)").find(kv["WV_API"].orEmpty())?.groupValues?.getOrNull(1)
+        val libVer = buildMap["liboemcrypto_ver"]
+        val wvVer = buildList {
+            apiNum?.let { add("OEMCrypto API $it") }
+            libVer?.let { add("v$it") }
+        }.joinToString(", ").ifBlank { "-" }
         val wvSysId = Regex("(\\d{3,10})").find(kv["WV_SYS"].orEmpty())?.groupValues?.getOrNull(1) ?: "-"
-        val playReady = if (!kv["PR_DRM"].isNullOrBlank()) "Mevcut" else "Yok"
+        val hdcpMax = kv["WV_HDCP"]?.substringAfter(":")?.trim()?.ifBlank { "-" } ?: "-"
+        val provModel = kv["WV_PROV"]?.substringAfter(":")?.trim()?.ifBlank { "-" } ?: "-"
+        val prodReady = kv["WV_PROD"]?.contains("true", true) == true
+        val fusedState = buildMap["fused"]
+        val prodFused = buildList {
+            if (prodReady) add("Production")
+            fusedState?.let { add("Fused: $it") }
+        }.joinToString(", ").ifBlank { "-" }
+        val playReady = if (!kv["PR_DRM"].isNullOrBlank()) "Var" else "Yok"
 
         val kmRaw = kv["KM_SVC"].orEmpty()
+        val hasStrongBox = kmRaw.contains("strongbox", true) || !kv["SB_FEAT"].isNullOrBlank()
         val keymint = when {
-            kmRaw.contains("keymint", true) -> "KeyMint (Donanım)"
-            kmRaw.contains("keymaster", true) -> "Keymaster (Donanım)"
+            kmRaw.contains("IKeyMintDevice", true) -> "KeyMint (AIDL)"
+            kmRaw.contains("keymaster", true) -> "Keymaster"
             else -> props["ro.hardware.keystore"]?.ifBlank { "Standart" } ?: "Standart"
         }
-        val strongBox = if (!kv["SB_FEAT"].isNullOrBlank()) "Var" else "Yok"
-        val tee = kv["TEE"]?.trimEnd(',', ' ')?.ifBlank { props["ro.hardware.gatekeeper"] ?: "-" } ?: "-"
+        val strongBox = if (hasStrongBox) "Var (Donanım)" else "Yok"
+        val tee = buildList {
+            buildMap["implementer"]?.let { add(it) }
+            buildMap["tee_os"]?.let { add(it) }
+            buildMap["ta_ver"]?.let { add("TA $it") }
+            kv["TEE"]?.trimEnd(',', ' ')?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }.distinct().joinToString(" · ").ifBlank { props["ro.hardware.gatekeeper"] ?: "-" }
+
         val digest = props["ro.boot.vbmeta.digest"]?.take(16)?.ifBlank { "-" } ?: "-"
         val oemUnlock = when (props["sys.oem_unlock_allowed"]) {
             "1" -> "Açık"
@@ -2321,7 +2534,7 @@ object RootDiagnosticsEngine {
 
         val issues = mutableListOf<String>()
         if (wvLevel == "L3") issues += "Widevine L3 seviyesine düşmüş."
-        if (oemUnlock == "Açık") issues += "OEM kilit açma izni etkin."
+        if (oemUnlock == "Açık") issues += "OEM kilit açma izni açık."
 
         val status = when {
             issues.isNotEmpty() -> TestStatus.WARN
@@ -2331,24 +2544,27 @@ object RootDiagnosticsEngine {
         val diagTitle = when {
             wvLevel == "L3" -> "Widevine L3 uyarısı"
             issues.isNotEmpty() -> "Güvenlik ayarı uyarısı"
-            else -> "Donanım DRM ve TEE aktif"
+            else -> "Widevine L1 ve Keybox sağlam"
         }
         val diagDetail = if (issues.isNotEmpty()) {
             issues.joinToString(" ")
         } else {
-            "Widevine $wvLevel, $keymint, StrongBox $strongBox."
+            "Widevine $wvLevel, $hdcpMax, $provModel, $keymint."
         }
 
         val summary = buildList {
             if (wvLevel != "-") add("Widevine $wvLevel")
-            add(keymint.substringBefore(" "))
-            if (strongBox == "Var") add("StrongBox")
+            if (hdcpMax != "-") add(hdcpMax)
+            if (provModel != "-") add(provModel)
         }.joinToString(", ")
 
         return RootDrmKeystoreReport(
             widevineLevel = wvLevel,
             widevineVersion = wvVer,
             widevineSystemId = wvSysId,
+            hdcpMaxLevel = hdcpMax,
+            provisioningModel = provModel,
+            productionFused = prodFused,
             playReadyStatus = playReady,
             keymintVersion = keymint,
             strongBoxPresent = strongBox,
@@ -2366,13 +2582,16 @@ object RootDiagnosticsEngine {
     fun auditAudioCodec(): RootAudioCodecReport {
         val out = runCmd(
             """
-            echo "AF_SR=${'$'}(dumpsys media.audio_flinger 2>/dev/null | grep -m 1 -iE 'Sample rate:' | head -c 80)"
-            echo "AF_FMT=${'$'}(dumpsys media.audio_flinger 2>/dev/null | grep -m 1 -iE 'HAL format:|Format:' | head -c 80)"
-            echo "DOLBY=${'$'}(dumpsys media.audio_flinger 2>/dev/null | grep -m 1 -iE 'dolby|spatial|atmos|dirac' | head -c 80)"
-            echo "BT_CODEC=${'$'}(dumpsys bluetooth_manager 2>/dev/null | grep -m 1 -iE 'mCodecType|Active codec|LDAC|aptX|AAC|SBC' | head -c 110)"
-            echo "BT_LIST=${'$'}(dumpsys bluetooth_manager 2>/dev/null | grep -oE 'LDAC|APTX_HD|APTX|LHDC|LC3|AAC|SBC' | sort -u | tr '\n' ', ')"
+            echo "AF_SR=${'$'}(dumpsys media.audio_flinger 2>/dev/null | grep -m 1 'Sample rate:' | head -c 80)"
+            echo "AF_FMT=${'$'}(dumpsys media.audio_flinger 2>/dev/null | grep -E 'HAL format:' | sort -u | head -n 2 | tr '\n' '; ' | head -c 140)"
+            echo "DOLBY=${'$'}(dumpsys media.audio_flinger 2>/dev/null | grep -m 1 -iE 'Dolby_FX|dolby|spatial|atmos|dirac' | head -c 80)"
+            echo "BT_OFF=${'$'}(dumpsys bluetooth_manager 2>/dev/null | grep -m 1 'A2dpOffloadEnabled:' | awk '{print ${'$'}2}')"
+            echo "BT_OPT=${'$'}(dumpsys bluetooth_manager 2>/dev/null | grep -m 1 'optional_codecs_supported:' | awk '{print ${'$'}2}')"
+            echo "BT_ACT=${'$'}(dumpsys bluetooth_manager 2>/dev/null | grep -m 1 'active_a2dp_devices:' | head -c 80)"
             echo "PCM_CNT=${'$'}(wc -l < /proc/asound/pcm 2>/dev/null)"
-            echo "PCM_TOP=${'$'}(head -n 3 /proc/asound/pcm 2>/dev/null | tr '\n' '; ' | head -c 140)"
+            echo "PCM_TOP=${'$'}(head -n 3 /proc/asound/pcm 2>/dev/null | awk -F':' '{print ${'$'}2}' | tr '\n' '; ' | head -c 140)"
+            echo "VIB_FN=${'$'}(cat /sys/class/vib_info_class/vib_support_info/functions 2>/dev/null | head -c 140)"
+            echo "VIB_CAP=${'$'}(dumpsys vibrator_manager 2>/dev/null | grep -m 1 'capabilities = \[' | head -c 140)"
             echo "VIB_DRV=${'$'}(ls /sys/class/leds 2>/dev/null | grep -iE 'vib|haptic' | head -n 1)"
             echo "VIB_F0=${'$'}(cat /sys/class/leds/vibrator*/f0 /sys/class/timed_output/vibrator/f0 /sys/class/sec/vib/motor_f0 2>/dev/null | head -n 1)"
             echo "VIB_TYP=${'$'}(cat /sys/class/timed_output/vibrator/motor_type /sys/class/leds/vibrator*/device/name 2>/dev/null | head -n 1)"
@@ -2382,24 +2601,32 @@ object RootDiagnosticsEngine {
 
         val srNum = Regex("(\\d{4,6})").find(kv["AF_SR"].orEmpty())?.groupValues?.getOrNull(1)
         val sampleRate = srNum?.let { "$it Hz" } ?: "-"
-        val format = kv["AF_FMT"]?.substringAfter(":")?.trim()?.take(36)?.ifBlank { "-" } ?: "-"
-        val spatial = if (!kv["DOLBY"].isNullOrBlank()) "Var" else "Standart"
-        val btCodec = Regex("(LDAC|APTX_HD|APTX|LHDC|LC3|AAC|SBC)", RegexOption.IGNORE_CASE)
-            .find(kv["BT_CODEC"].orEmpty())?.groupValues?.getOrNull(1)?.uppercase(Locale.US) ?: "Bağlı değil"
-        val btSupported = kv["BT_LIST"]?.trimEnd(',', ' ')?.ifBlank { "SBC, AAC" } ?: "SBC, AAC"
+        val formats = Regex("(AUDIO_FORMAT_[A-Z0-9_]+)").findAll(kv["AF_FMT"].orEmpty())
+            .map { it.groupValues[1].removePrefix("AUDIO_FORMAT_") }
+            .distinct().joinToString(", ").ifBlank { "-" }
+        val spatial = if (!kv["DOLBY"].isNullOrBlank()) "Dolby FX / Atmos" else "Standart"
+        val btOffload = when (kv["BT_OFF"]) {
+            "true" -> "Aktif (Donanım)"
+            "false" -> "Kapalı"
+            else -> "-"
+        }
+        val btActive = if (kv["BT_ACT"]?.contains(":") == true) "A2DP Bağlı" else "Bağlı değil"
+        val btSupported = if (kv["BT_OPT"] == "true") "HD Opsiyonel Codec Destekli" else "SBC, AAC"
         val pcmCount = kv["PCM_CNT"]?.trim()?.toIntOrNull() ?: 0
         val pcmPreview = kv["PCM_TOP"]?.trimEnd(';', ' ')?.ifBlank { "-" } ?: "-"
 
-        val vibDriver = kv["VIB_DRV"]?.ifBlank { "Standart HAL" } ?: "Standart HAL"
-        val vibF0Raw = kv["VIB_F0"]?.trim()
-        val vibF0 = vibF0Raw?.takeIf { it.isNotBlank() }?.let { "$it Hz" } ?: "-"
+        val vibCaps = kv["VIB_FN"]?.takeIf { it.isNotBlank() }
+            ?: Regex("\\[([^]]+)]").find(kv["VIB_CAP"].orEmpty())?.groupValues?.getOrNull(1)
+            ?: "-"
+        val vibDriver = kv["VIB_DRV"]?.ifBlank { if (vibCaps != "-") "sec_vib_inputff / HAL" else "Standart HAL" } ?: "Standart HAL"
+        val vibF0 = kv["VIB_F0"]?.trim()?.takeIf { it.isNotBlank() }?.let { "$it Hz" } ?: "-"
         val vibType = kv["VIB_TYP"]?.trim()?.ifBlank { "-" } ?: "-"
 
         val hasAudio = sampleRate != "-" || pcmCount > 0
         val status = if (hasAudio) TestStatus.PASS else TestStatus.WARN
         val diagTitle = if (hasAudio) "Ses yolu ve DAC aktif" else "Ses HAL verisi sınırlı"
         val diagDetail = if (hasAudio) {
-            "$sampleRate, $pcmCount ALSA PCM kanalı, BT: $btSupported."
+            "$sampleRate, $formats, $spatial, $pcmCount ALSA PCM kanalı."
         } else {
             "AudioFlinger veya ALSA verisi okunamadı."
         }
@@ -2407,20 +2634,242 @@ object RootDiagnosticsEngine {
         val summary = buildList {
             if (sampleRate != "-") add(sampleRate)
             if (pcmCount > 0) add("$pcmCount PCM")
-            if (vibF0 != "-") add("LRA $vibF0")
+            if (spatial != "Standart") add("Dolby")
         }.joinToString(", ").ifBlank { "Ses HAL okundu" }
 
         return RootAudioCodecReport(
             primarySampleRate = sampleRate,
-            primaryFormat = format,
+            primaryFormat = formats,
             spatialDolbySupport = spatial,
-            btActiveCodec = btCodec,
+            btOffloadEnabled = btOffload,
+            btActiveCodec = btActive,
             btSupportedCodecs = btSupported,
             alsaPcmCount = pcmCount,
             alsaPcmPreview = pcmPreview,
             hapticDriver = vibDriver,
+            hapticCapabilities = vibCaps,
             hapticResonantHz = vibF0,
             hapticMotorType = vibType,
+            status = status,
+            summary = summary,
+            diagnosisTitle = diagTitle,
+            diagnosisDetail = diagDetail
+        )
+    }
+
+    // 19) PIL ORIJINALLIK VE ILK KULLANIM (SEC_AUTH / BMS AUTH)
+    fun auditBatteryAuth(): RootBatteryAuthReport {
+        val out = runCmd(
+            """
+            A1=/sys/class/power_supply/sec_auth
+            A2=/sys/class/power_supply/sec_auth_2nd
+            if [ -d "${'$'}A1" ]; then
+              for k in batt_auth chipname qr_code first_use_date bsoh asoc batt_discharge_level batt_full_status_usage; do
+                [ -r "${'$'}A1/${'$'}k" ] && echo "M_${'$'}k=${'$'}(head -c 80 "${'$'}A1/${'$'}k" 2>/dev/null)"
+              done
+            else
+              echo "M_batt_auth=${'$'}(cat /sys/class/power_supply/battery/authentic /sys/class/power_supply/bms/authentic 2>/dev/null | head -n 1)"
+            fi
+            if [ -d "${'$'}A2" ]; then
+              for k in batt_auth qr_code bsoh asoc; do
+                [ -r "${'$'}A2/${'$'}k" ] && echo "S_${'$'}k=${'$'}(head -c 80 "${'$'}A2/${'$'}k" 2>/dev/null)"
+              done
+            fi
+            """.trimIndent()
+        )
+        val kv = parseKeyValues(out)
+
+        fun authLabel(v: String?): String = when (v?.trim()) {
+            "1" -> "Orijinal OEM"
+            "0" -> "Doğrulanamadı (Yan Sanayi Riski)"
+            else -> "-"
+        }
+        fun formatBsoh(raw: String?): String {
+            val n = raw?.trim()?.toIntOrNull() ?: return "-"
+            return if (n > 100) String.format(Locale.US, "%%%.1f", n / 100f) else "%$n"
+        }
+
+        val mainAuthRaw = kv["M_batt_auth"]
+        val subAuthRaw = kv["S_batt_auth"]
+        val mainAuth = authLabel(mainAuthRaw)
+        val subAuth = authLabel(subAuthRaw)
+        val chip = kv["M_chipname"]?.ifBlank { "-" } ?: "-"
+        val firstUse = kv["M_first_use_date"]?.let { formatPanelDate(it) } ?: "-"
+        val mainBsoh = formatBsoh(kv["M_bsoh"])
+        val subBsoh = formatBsoh(kv["S_bsoh"])
+        val mainAsoc = kv["M_asoc"]?.toIntOrNull()?.let { "%$it" } ?: "-"
+        val subAsoc = kv["S_asoc"]?.toIntOrNull()?.let { "%$it" } ?: "-"
+        val mainQr = kv["M_qr_code"]?.ifBlank { "-" } ?: "-"
+        val subQr = kv["S_qr_code"]?.ifBlank { "-" } ?: "-"
+        val disch = kv["M_batt_discharge_level"]?.ifBlank { "-" } ?: "-"
+        val fullUse = kv["M_batt_full_status_usage"]?.ifBlank { "-" } ?: "-"
+
+        val failed = mainAuthRaw == "0" || subAuthRaw == "0"
+        val verified = mainAuthRaw == "1"
+        val status = when {
+            failed -> TestStatus.FAIL
+            verified -> TestStatus.PASS
+            else -> TestStatus.WARN
+        }
+        val diagTitle = when (status) {
+            TestStatus.FAIL -> "Orijinal olmayan pil riski"
+            TestStatus.PASS -> "Orijinal OEM pil doğrulandı"
+            else -> "Pil doğrulama çipi bulunamadı"
+        }
+        val diagDetail = when (status) {
+            TestStatus.FAIL -> "Pil kimlik çipi doğrulanamadı, pil değişmiş olabilir."
+            TestStatus.PASS -> buildList {
+                if (subAuthRaw == "1") add("Çift hücre orijinal") else add("Ana hücre orijinal")
+                if (firstUse != "-") add("ilk kullanım $firstUse")
+                if (mainBsoh != "-") add("BSOH $mainBsoh")
+            }.joinToString(", ") + "."
+            else -> "Bu cihazda pil kimlik doğrulama sysfs düğümü yok."
+        }
+
+        val summary = buildList {
+            if (mainAuth != "-") add(mainAuth)
+            if (firstUse != "-") add(firstUse)
+            if (mainBsoh != "-") add("BSOH $mainBsoh")
+        }.joinToString(", ").ifBlank { "Auth IC yok" }
+
+        return RootBatteryAuthReport(
+            mainAuthentic = mainAuth,
+            subAuthentic = subAuth,
+            authChipName = chip,
+            firstUseDate = firstUse,
+            mainBsohPct = mainBsoh,
+            subBsohPct = subBsoh,
+            mainAsocPct = mainAsoc,
+            subAsocPct = subAsoc,
+            mainQrCode = mainQr,
+            subQrCode = subQr,
+            dischargeLevel = disch,
+            fullStatusUsage = fullUse,
+            status = status,
+            summary = summary,
+            diagnosisTitle = diagTitle,
+            diagnosisDetail = diagDetail
+        )
+    }
+
+    // 20) SILIKON ECC, NPU VE DOKUNMATIK IC
+    fun auditSiliconNpuTsp(): RootSiliconNpuTspReport {
+        val out = runCmd(
+            """
+            echo "AP_H=${'$'}(cat /sys/class/sec/sec_hw_param/ap_health 2>/dev/null | head -c 320)"
+            echo "AP_I=${'$'}(cat /sys/class/sec/sec_hw_param/ap_info 2>/dev/null | head -c 120)"
+            echo "EYE=${'$'}(cat /sys/class/sec/sec_hw_param/eye_rd_info 2>/dev/null | head -c 160)"
+            echo "NPU_CUR=${'$'}(cat /sys/class/npu_state/npu_clock 2>/dev/null)"
+            echo "NPU_MAX=${'$'}(head -n 1 /sys/class/npu_state/npu_clock_table 2>/dev/null)"
+            echo "TSP1=${'$'}(cat /sys/class/sec/tsp1/hw_param 2>/dev/null | head -c 260)"
+            echo "TSP2=${'$'}(cat /sys/class/sec/tsp2/hw_param 2>/dev/null | head -c 260)"
+            echo "DHALL=${'$'}(cat /sys/class/sec/digital_hall/digital_hall_info 2>/dev/null | grep -m 1 'cal:' | head -c 120)"
+            echo "UFS_UN=${'$'}(cat /sys/class/sec/ufs/un 2>/dev/null)"
+            echo "UFS_IC=${'$'}(cat /sys/class/sec/ufs/ic 2>/dev/null)"
+            echo "UFS_HIST=${'$'}(cat /sys/class/sec/ufs/hist 2>/dev/null)"
+            echo "NFC_CHK=${'$'}(cat /sys/class/nfc_sec/check 2>/dev/null | head -c 80)"
+            """.trimIndent()
+        )
+        val kv = parseKeyValues(out)
+        val apHealth = parseJsonStringMap(kv["AP_H"].orEmpty())
+        val apInfo = parseJsonStringMap(kv["AP_I"].orEmpty())
+        val eyeMap = parseJsonStringMap(kv["EYE"].orEmpty())
+        val tsp1 = parseJsonStringMap(kv["TSP1"].orEmpty())
+        val tsp2 = parseJsonStringMap(kv["TSP2"].orEmpty())
+
+        fun sumCsv(raw: String?): Int = raw.orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }.sum()
+
+        val eccCorr = sumCsv(apHealth["L1c"]) + sumCsv(apHealth["L2c"]) + sumCsv(apHealth["L3c"])
+        val eccUncorr = sumCsv(apHealth["L1u"]) + sumCsv(apHealth["L2u"]) + sumCsv(apHealth["L3u"])
+
+        val socIdRev = buildList {
+            apInfo["SoC_ID"]?.let { add("SoC #$it") }
+            apInfo["HW_REV"]?.let { add("PCB Rev $it") }
+        }.joinToString(" · ").ifBlank { "-" }
+
+        val ddrVendor = when (eyeMap["DDRV"]) {
+            "SEC" -> "Samsung"
+            "HYX" -> "SK Hynix"
+            "MIC" -> "Micron"
+            else -> eyeMap["DDRV"] ?: "-"
+        }
+        val ddrSizeGb = parseHexOrInt(eyeMap["SIZE"])?.let { "$it GB" }
+        val ddrVendorSize = listOfNotNull(ddrVendor.takeIf { it != "-" }, ddrSizeGb).joinToString(" ").ifBlank { "-" }
+        val ddrCal = eyeMap["DSF"]?.ifBlank { "-" } ?: "-"
+
+        val npuCur = formatFreqMhz(kv["NPU_CUR"].orEmpty())
+        val npuMax = formatFreqMhz(kv["NPU_MAX"].orEmpty())
+        val npuText = if (npuCur != "-" && npuMax != "-") "$npuCur / $npuMax" else npuMax
+
+        val touchVendor = listOfNotNull(tsp1["TVEN"], tsp2["TVEN2"]).distinct().joinToString(", ").ifBlank { "-" }
+        val ito1 = tsp1["TITO"]
+        val ito2 = tsp2["TITO2"]
+        val itoOk = (ito1 == null || ito1.all { it == '0' }) && (ito2 == null || ito2.all { it == '0' })
+        val itoStatus = when {
+            ito1 == null && ito2 == null -> "-"
+            itoOk -> "Normal (0 hata)"
+            else -> "ITO Hatası (${listOfNotNull(ito1, ito2).joinToString("/")})"
+        }
+        val tspResets = (tsp1["TRIC"]?.toIntOrNull() ?: 0) + (tsp2["TRIC2"]?.toIntOrNull() ?: 0)
+        val wetEvents = (tsp1["TWET"]?.toIntOrNull() ?: 0) + (tsp2["TWET2"]?.toIntOrNull() ?: 0)
+        val noiseEvents = (tsp1["TNOI"]?.toIntOrNull() ?: 0) + (tsp2["TNOI2"]?.toIntOrNull() ?: 0)
+        val wetNoiseText = if (tsp1.isNotEmpty() || tsp2.isNotEmpty()) "Islak: $wetEvents, Gürültü: $noiseEvents" else "-"
+
+        val dhall = kv["DHALL"]?.substringAfter("cal:")?.trim()?.ifBlank { "-" } ?: "-"
+        val ufsUn = kv["UFS_UN"]?.ifBlank { "-" } ?: "-"
+        val ufsIc = kv["UFS_IC"]?.ifBlank { "-" } ?: "-"
+        val ufsHist = kv["UFS_HIST"]?.ifBlank { "-" } ?: "-"
+        val nfcCheck = when {
+            kv["NFC_CHK"]?.contains("completed", true) == true -> "Yanıt Verdi"
+            kv["NFC_CHK"]?.isNotBlank() == true -> kv["NFC_CHK"]!!.take(32)
+            else -> "-"
+        }
+
+        val issues = mutableListOf<String>()
+        if (eccUncorr > 0) issues += "$eccUncorr düzeltilemeyen CPU önbellek ECC hatası."
+        if (!itoOk) issues += "Dokunmatik ITO hat hattı arızası."
+        if (tspResets >= 5) issues += "Dokunmatik IC $tspResets kez sıfırlanmış."
+
+        val hasData = socIdRev != "-" || npuText != "-" || ufsUn != "-" || touchVendor != "-"
+        val status = when {
+            eccUncorr > 0 || !itoOk -> TestStatus.FAIL
+            issues.isNotEmpty() || eccCorr >= 10 -> TestStatus.WARN
+            hasData -> TestStatus.PASS
+            else -> TestStatus.WARN
+        }
+        val diagTitle = when (status) {
+            TestStatus.FAIL -> "Silikon / ITO donanım hatası"
+            TestStatus.WARN -> "Silikon uyarısı"
+            else -> "CPU ECC, NPU ve TSP temiz"
+        }
+        val diagDetail = if (issues.isNotEmpty()) {
+            issues.joinToString(" ")
+        } else {
+            "L1/L2/L3 ECC hata: $eccCorr/$eccUncorr, NPU $npuText, dokunmatik $itoStatus."
+        }
+
+        val summary = buildList {
+            add("ECC $eccCorr/$eccUncorr")
+            if (npuMax != "-") add("NPU $npuMax")
+            if (touchVendor != "-") add(touchVendor)
+        }.joinToString(", ")
+
+        return RootSiliconNpuTspReport(
+            socIdHwRev = socIdRev,
+            cacheEccCorrectable = eccCorr,
+            cacheEccUncorrectable = eccUncorr,
+            ddrVendorSize = ddrVendorSize,
+            ddrCalibration = ddrCal,
+            npuClockCurMax = npuText,
+            touchIcVendor = touchVendor,
+            touchItoStatus = itoStatus,
+            touchResetCount = tspResets,
+            touchWetNoiseEvents = wetNoiseText,
+            digitalHallCal = dhall,
+            ufsChipSerial = ufsUn,
+            ufsInitCount = ufsIc,
+            ufsHealthHist = ufsHist,
+            nfcHwCheck = nfcCheck,
             status = status,
             summary = summary,
             diagnosisTitle = diagTitle,

@@ -295,7 +295,7 @@ fun DashboardScreen(
             }
 
             if (isRootMode) {
-                SectionLabel("Derin Servis Testleri (18)")
+                SectionLabel("Derin Servis Testleri (20)")
 
                 val t = rootAudit.telemetry
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -309,13 +309,34 @@ fun DashboardScreen(
                         onClick = { onOpenRootSection(RootSection.BATTERY) }
                     )
                     ModuleTile(
+                        title = "Pil Orijinallik",
+                        subtitle = "OEM çip, ilk kullanım, BSOH",
+                        icon = Icons.Default.Verified,
+                        iconTint = sem.pass,
+                        status = rootAudit.batteryAuth?.status,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenRootSection(RootSection.BATTERY_AUTH) }
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModuleTile(
                         title = "Şarj Devresi ve PMIC",
-                        subtitle = "Akım limiti, PD/PPS, bobin",
+                        subtitle = "Akım, PD/PPS, şarj IC",
                         icon = Icons.Default.ElectricalServices,
                         iconTint = sem.pass,
                         status = rootAudit.chargerPmic?.status,
                         modifier = Modifier.weight(1f),
                         onClick = { onOpenRootSection(RootSection.CHARGER_PMIC) }
+                    )
+                    ModuleTile(
+                        title = "Silikon ECC ve NPU",
+                        subtitle = "L1/L2/L3 ECC, NPU, TSP",
+                        icon = Icons.Default.PrecisionManufacturing,
+                        iconTint = sem.pass,
+                        status = rootAudit.siliconNpuTsp?.status,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenRootSection(RootSection.SILICON_NPU_TSP) }
                     )
                 }
 
