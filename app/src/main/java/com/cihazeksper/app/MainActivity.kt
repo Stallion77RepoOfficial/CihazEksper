@@ -36,9 +36,9 @@ class MainActivity : ComponentActivity() {
         viewModel = ViewModelProvider(this)[InspectionViewModel::class.java]
 
         setContent {
-            CihazEksperTheme {
-                val state by viewModel.uiState.collectAsState()
+            val state by viewModel.uiState.collectAsState()
 
+            CihazEksperTheme(themeMode = state.settings.themeMode) {
                 BackHandler(enabled = state.route != AppRoute.DASHBOARD) {
                     viewModel.goHome()
                 }
@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
                         onOpenStressTest = { viewModel.navigateTo(AppRoute.STRESS_TEST) },
                         onOpenStorageTest = { viewModel.navigateTo(AppRoute.STORAGE_TEST) },
                         onOpenBiometricCameraTest = { viewModel.navigateTo(AppRoute.BIOMETRIC_CAMERA_TEST) },
-                        onOpenConnectivityImeiTest = { viewModel.navigateTo(AppRoute.CONNECTIVITY_IMEI_TEST) },
+                        onOpenConnectivityTest = { viewModel.navigateTo(AppRoute.CONNECTIVITY_TEST) },
                         onOpenReport = { viewModel.navigateTo(AppRoute.REPORT) },
                         onOpenHistory = { viewModel.navigateTo(AppRoute.HISTORY) },
                         onOpenCompare = { viewModel.openCompare() }
@@ -139,11 +139,11 @@ class MainActivity : ComponentActivity() {
                         onBack = viewModel::goHome,
                         onResultRecorded = viewModel::recordResult,
                         onNextInFlow = if (state.inQuickFlow) ({
-                            viewModel.navigateTo(AppRoute.CONNECTIVITY_IMEI_TEST, quickFlow = true)
+                            viewModel.navigateTo(AppRoute.CONNECTIVITY_TEST, quickFlow = true)
                         }) else null
                     )
 
-                    AppRoute.CONNECTIVITY_IMEI_TEST -> ConnectivityImeiScreen(
+                    AppRoute.CONNECTIVITY_TEST -> ConnectivityScreen(
                         onBack = viewModel::goHome,
                         onResultRecorded = viewModel::recordResult,
                         onNextInFlow = if (state.inQuickFlow) ({

@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import com.cihazeksper.app.data.model.DeviceSnapshot
 import com.cihazeksper.app.data.model.InspectionWithResults
 import com.cihazeksper.app.data.model.TestResult
@@ -92,14 +91,5 @@ object ReportExporter {
             context.startActivity(Intent.createChooser(intent, "Raporu Paylaş"))
             true
         }.getOrDefault(false)
-    }
-
-    fun writeToUri(context: Context, uri: Uri, text: String): Result<Unit> {
-        return runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(text.toByteArray(Charsets.UTF_8))
-                out.flush()
-            } ?: error("Dosya yazılamadı")
-        }
     }
 }

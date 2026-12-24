@@ -2,7 +2,6 @@ package com.cihazeksper.app.ui.screens
 
 import android.os.Environment
 import android.os.StatFs
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,14 +13,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
 import com.cihazeksper.app.ui.components.*
-import com.cihazeksper.app.ui.theme.*
+import com.cihazeksper.app.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.*
 import java.io.File
 import java.io.FileInputStream
@@ -55,6 +52,8 @@ fun StorageBenchmarkScreen(
     onNextInFlow: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
     val scope = rememberCoroutineScope()
 
     var space by remember { mutableStateOf(readStorageSpace()) }
@@ -93,7 +92,7 @@ fun StorageBenchmarkScreen(
             val freeBytes = runCatching { StatFs(context.cacheDir.path).availableBytes }.getOrDefault(0L)
             if (freeBytes < neededBytes + 32L * 1024L * 1024L) {
                 isRunning = false
-                errorMsg = "Yeterli boş depolama alanı yok. Daha küçük bir test boyutu seçin."
+                errorMsg = "Yeterli boş depolama alanı yok."
                 stageText = "Yetersiz alan"
                 return@launch
             }
@@ -109,9 +108,8 @@ fun StorageBenchmarkScreen(
                     }
                     val totalExpectedChecksum = expectedChecksum * testSizeMb
 
-                    // 1) Sirali Yazma (fsync dahil)
                     withContext(Dispatchers.Main) {
-                        stageText = "Sıralı yazma ölçülüyor ($testSizeMb MB)"
+                        stageText = "Sıralı yazma ($testSizeMb MB)"
                         progress = 0.15f
                     }
                     val writeStart = System.nanoTime()
@@ -130,9 +128,8 @@ fun StorageBenchmarkScreen(
                     val writeSec = ((System.nanoTime() - writeStart) / 1_000_000_000.0).coerceAtLeast(0.005)
                     val writeSpeed = testSizeMb.toDouble() / writeSec
 
-                    // 2) Sirali Okuma ve Butunluk Kontrolu
                     withContext(Dispatchers.Main) {
-                        stageText = "Sıralı okuma ve bütünlük ölçülüyor"
+                        stageText = "Sıralı okuma"
                         seqWriteMbS = writeSpeed
                         progress = 0.50f
                     }
@@ -164,9 +161,8 @@ fun StorageBenchmarkScreen(
                     val readSpeed = readBlocks.toDouble() / readSec
                     val integrityOk = readBlocks == testSizeMb && actualChecksum == totalExpectedChecksum
 
-                    // 3) Rastgele 4K Okuma/Yazma (IOPS)
                     withContext(Dispatchers.Main) {
-                        stageText = "Rastgele 4K IOPS ölçülüyor ($randomOpsCount işlem)"
+                        stageText = "Rastgele 4K ($randomOpsCount)"
                         seqReadMbS = readSpeed
                         progress = 0.78f
                     }
@@ -179,11 +175,7 @@ fun StorageBenchmarkScreen(
                             if (!isActive) throw CancellationException()
                             val pos = rnd.nextInt(maxSlot).toLong() * 4096L
                             raf.seek(pos)
-                            if (op % 2 == 0) {
-                                raf.read(chunk4k)
-                            } else {
-                                raf.write(chunk4k)
-                            }
+                            if (op % 2 == 0) raf.read(chunk4k) else raf.write(chunk4k)
                         }
                         raf.fd.sync()
                     }
@@ -205,7 +197,7 @@ fun StorageBenchmarkScreen(
                     else -> TestStatus.PASS
                 }
                 statusName = status.name
-                stageText = "Test Sonucu"
+                stageText = "Sonuç"
                 space = readStorageSpace()
 
                 val measured = String.format(
@@ -226,9 +218,19 @@ fun StorageBenchmarkScreen(
                 stageText = "Durduruldu"
                 throw ce
             } catch (e: Exception) {
-                errorMsg = e.localizedMessage ?: "Depolama testi tamamlanamadı."
+                val msg = e.localizedMessage ?: "I/O hatası"
+                errorMsg = msg
                 statusName = TestStatus.FAIL.name
                 stageText = TestStatus.FAIL.label
+                onResultRecorded(
+                    TestResult(
+                        category = TestCategory.STORAGE,
+                        testName = "Depolama Hız Testi",
+                        status = TestStatus.FAIL,
+                        measuredValue = msg,
+                        durationMs = System.currentTimeMillis() - t0
+                    )
+                )
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
                     runCatching { if (tempFile.exists()) tempFile.delete() }
@@ -238,7 +240,7 @@ fun StorageBenchmarkScreen(
         }
     }
 
-    Scaffold(containerColor = NavyBg) { padding ->
+    Scaffold(containerColor = cs.background) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -248,28 +250,29 @@ fun StorageBenchmarkScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             DiagnosticTopBar(
-                title = "Depolama Hız Testi",
-                subtitle = "Sıralı yazma, okuma ve rastgele 4K IOPS ölçümü",
+                title = "Depolama",
                 onBack = { benchJob?.cancel(); onBack() }
             )
 
             FlatCard {
                 SectionLabel("Dahili Depolama")
                 KeyValueRow(
-                    "Kullanılabilir / Toplam",
+                    "Boş / Toplam",
                     String.format(Locale.US, "%.1f GB / %.0f GB", space.freeGb, space.totalGb),
                     mono = true
                 )
                 LinearProgressIndicator(
                     progress = { space.usedPct },
-                    color = if (space.usedPct > 0.9f) AccentRed else AccentBlue,
-                    trackColor = CardBorder,
-                    modifier = Modifier.fillMaxWidth().height(6.dp)
+                    color = if (space.usedPct > 0.9f) sem.fail else cs.primary,
+                    trackColor = cs.surfaceContainerHighest,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
                 )
             }
 
             FlatCard {
-                SectionLabel("Yapılandırma")
+                SectionLabel("Ayarlar")
                 OptionRow(
                     label = "Dosya Boyutu",
                     options = listOf(32 to "32 MB", 64 to "64 MB", 128 to "128 MB", 256 to "256 MB"),
@@ -278,7 +281,7 @@ fun StorageBenchmarkScreen(
                     onSelect = { testSizeMb = it }
                 )
                 OptionRow(
-                    label = "Rastgele 4K İşlem Sayısı",
+                    label = "Rastgele 4K İşlem",
                     options = listOf(512 to "512", 1024 to "1024", 2048 to "2048"),
                     selected = randomOpsCount,
                     enabled = !isRunning,
@@ -287,13 +290,13 @@ fun StorageBenchmarkScreen(
             }
 
             val st = statusName?.let { TestStatus.valueOf(it) }
-            FlatCard(borderColor = st?.let { statusColorClean(it) } ?: CardBorder) {
+            FlatCard(borderColor = st?.let { statusColorClean(it) }) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(stageText, color = TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stageText, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
                     if (st != null) {
                         StatusTag(st.label, statusColorClean(st))
                     }
@@ -301,68 +304,58 @@ fun StorageBenchmarkScreen(
                 if (isRunning || progress > 0f) {
                     LinearProgressIndicator(
                         progress = { progress },
-                        color = st?.let { statusColorClean(it) } ?: AccentBlue,
-                        trackColor = CardBorder,
-                        modifier = Modifier.fillMaxWidth().height(5.dp)
+                        color = st?.let { statusColorClean(it) } ?: cs.primary,
+                        trackColor = cs.surfaceContainerHighest,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
                     )
                 }
-                HorizontalDivider(color = CardBorder)
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
+                KeyValueRow("Sıralı Yazma", if (seqWriteMbS > 0) String.format(Locale.US, "%.1f MB/s", seqWriteMbS) else "-", mono = true)
+                KeyValueRow("Sıralı Okuma", if (seqReadMbS > 0) String.format(Locale.US, "%.1f MB/s", seqReadMbS) else "-", mono = true)
+                KeyValueRow("Rastgele 4K", if (random4kIops > 0) "$random4kIops IOPS" else "-", mono = true)
                 KeyValueRow(
-                    "Sıralı Yazma",
-                    if (seqWriteMbS > 0) String.format(Locale.US, "%.1f MB/s", seqWriteMbS) else "-",
-                    mono = true
-                )
-                KeyValueRow(
-                    "Sıralı Okuma",
-                    if (seqReadMbS > 0) String.format(Locale.US, "%.1f MB/s", seqReadMbS) else "-",
-                    mono = true
-                )
-                KeyValueRow(
-                    "Rastgele 4K",
-                    if (random4kIops > 0) "$random4kIops IOPS" else "-",
-                    mono = true
-                )
-                KeyValueRow(
-                    "Veri Bütünlüğü",
+                    "Bütünlük",
                     when {
                         st == null -> "-"
                         verifiedOk -> "Geçti"
                         else -> "Kaldı"
                     },
                     valueColor = when {
-                        st == null -> TextMuted
-                        verifiedOk -> AccentGreen
-                        else -> AccentRed
+                        st == null -> cs.onSurfaceVariant
+                        verifiedOk -> sem.pass
+                        else -> sem.fail
                     }
                 )
                 errorMsg?.let {
-                    Text(it, color = AccentRed, fontSize = 12.sp)
+                    Text(it, color = sem.fail, style = MaterialTheme.typography.bodySmall)
                 }
             }
 
             Button(
                 onClick = { if (isRunning) benchJob?.cancel() else startBenchmark() },
-                colors = ButtonDefaults.buttonColors(containerColor = if (isRunning) AccentRed else AccentBlue),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                colors = if (isRunning) {
+                    ButtonDefaults.buttonColors(containerColor = sem.fail, contentColor = Color.White)
+                } else ButtonDefaults.buttonColors(),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
             ) {
-                Text(
-                    if (isRunning) "Testi Durdur" else if (statusName != null) "Testi Tekrarla" else "Depolama Testini Başlat",
-                    color = Color.White,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp
-                )
+                Text(if (isRunning) "Durdur" else if (statusName != null) "Tekrarla" else "Depolama Testini Başlat")
             }
 
             if (onNextInFlow != null) {
                 OutlinedButton(
                     onClick = { benchJob?.cancel(); onNextInFlow() },
                     enabled = !isRunning,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, CardBorder),
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
                 ) {
-                    Text("Sonraki Test: Biyometrik, Kamera ve Tuşlar", color = TextPrimary, fontSize = 13.sp)
+                    Text("Sonraki: Biyometrik ve Kamera")
                 }
             }
         }

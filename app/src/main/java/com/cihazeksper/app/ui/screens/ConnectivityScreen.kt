@@ -20,7 +20,6 @@ import android.provider.Settings
 import android.telephony.TelephonyManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,9 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -44,7 +41,7 @@ import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
 import com.cihazeksper.app.hardware.DeviceInfoProvider
 import com.cihazeksper.app.ui.components.*
-import com.cihazeksper.app.ui.theme.*
+import com.cihazeksper.app.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -147,12 +144,14 @@ private fun probeRadios(context: Context): RadioSnapshot {
 }
 
 @Composable
-fun ConnectivityImeiScreen(
+fun ConnectivityScreen(
     onBack: () -> Unit,
     onResultRecorded: (TestResult) -> Unit,
     onNextInFlow: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
@@ -160,14 +159,12 @@ fun ConnectivityImeiScreen(
     var radio by remember { mutableStateOf(probeRadios(context)) }
     var radioStatus by rememberSaveable { mutableStateOf(TestStatus.PENDING.name) }
 
-    // NFC Kart Okuma Durumu
     var nfcScanning by remember { mutableStateOf(false) }
     var nfcStatus by rememberSaveable { mutableStateOf(TestStatus.PENDING.name) }
     var nfcCardUid by rememberSaveable { mutableStateOf("") }
     var nfcCardTech by rememberSaveable { mutableStateOf("") }
-    var nfcHint by remember { mutableStateOf("Temassız kart veya NFC etiketi okutun") }
+    var nfcHint by remember { mutableStateOf("") }
 
-    // GPS Durumu
     var gpsTimeoutSec by rememberSaveable { mutableIntStateOf(20) }
     var hasLocPermission by remember {
         mutableStateOf(
@@ -177,7 +174,7 @@ fun ConnectivityImeiScreen(
     }
     var gpsRunning by remember { mutableStateOf(false) }
     var gpsElapsed by remember { mutableIntStateOf(0) }
-    var gpsDetail by remember { mutableStateOf("Konum testi bekleniyor") }
+    var gpsDetail by rememberSaveable { mutableStateOf("") }
     var gpsStatus by rememberSaveable { mutableStateOf(TestStatus.PENDING.name) }
     var gpsJob by remember { mutableStateOf<Job?>(null) }
     var activeLocListener by remember { mutableStateOf<LocationListener?>(null) }
@@ -198,7 +195,7 @@ fun ConnectivityImeiScreen(
             return
         }
         if (!radio.nfcEnabled) {
-            nfcHint = "Önce sistem ayarlarından NFC'yi açın"
+            nfcHint = "Ayarlardan NFC'yi açın"
             return
         }
         val act = context.findConnActivity() ?: return
@@ -208,7 +205,7 @@ fun ConnectivityImeiScreen(
             return
         }
         nfcScanning = true
-        nfcHint = "Kartı cihazın arkasına yaklaştırın..."
+        nfcHint = "Kartı arka yüzeye yaklaştırın"
         val flags = NfcAdapter.FLAG_READER_NFC_A or
             NfcAdapter.FLAG_READER_NFC_B or
             NfcAdapter.FLAG_READER_NFC_F or
@@ -254,7 +251,6 @@ fun ConnectivityImeiScreen(
         }
     }
 
-    // Ayarlardan NFC acilip donulunce durumu yenile
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -293,7 +289,7 @@ fun ConnectivityImeiScreen(
     fun startGpsFix() {
         if (!radio.hasGpsHw) {
             gpsStatus = TestStatus.WARN.name
-            gpsDetail = "GPS donanımı yok"
+            gpsDetail = "GPS alıcısı yok"
             onResultRecorded(
                 TestResult(
                     category = TestCategory.CONNECTIVITY,
@@ -325,17 +321,13 @@ fun ConnectivityImeiScreen(
 
         gpsRunning = true
         gpsElapsed = 0
-        gpsDetail = "Uydu sinyali aranıyor..."
+        gpsDetail = "Uydu sinyali aranıyor"
         val t0 = System.currentTimeMillis()
 
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
                 val sec = (System.currentTimeMillis() - t0) / 1000.0
-                val info = String.format(
-                    Locale.US,
-                    "%.1f sn, ±%.0f m, %s",
-                    sec, location.accuracy, location.provider ?: "GPS"
-                )
+                val info = String.format(Locale.US, "%.1f sn, ±%.0f m, %s", sec, location.accuracy, location.provider ?: "GPS")
                 gpsDetail = info
                 gpsStatus = TestStatus.PASS.name
                 onResultRecorded(
@@ -393,7 +385,7 @@ fun ConnectivityImeiScreen(
                         )
                     )
                 } else {
-                    gpsDetail = "Süre doldu, açık alanda deneyin"
+                    gpsDetail = "Uydu kilidi alınamadı"
                     gpsStatus = TestStatus.WARN.name
                     onResultRecorded(
                         TestResult(
@@ -414,13 +406,23 @@ fun ConnectivityImeiScreen(
     ) { perms ->
         val granted = perms.values.any { it }
         hasLocPermission = granted
-        if (granted) startGpsFix() else {
+        if (granted) {
+            startGpsFix()
+        } else {
             gpsStatus = TestStatus.WARN.name
             gpsDetail = "Konum izni reddedildi"
+            onResultRecorded(
+                TestResult(
+                    category = TestCategory.CONNECTIVITY,
+                    testName = "Konum",
+                    status = TestStatus.WARN,
+                    measuredValue = "Konum izni reddedildi"
+                )
+            )
         }
     }
 
-    Scaffold(containerColor = NavyBg) { padding ->
+    Scaffold(containerColor = cs.background) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -431,7 +433,6 @@ fun ConnectivityImeiScreen(
         ) {
             DiagnosticTopBar(
                 title = "Bağlantılar",
-                subtitle = "Wi-Fi, Bluetooth, NFC ve GPS",
                 onBack = {
                     stopGpsSearch()
                     stopNfcReader()
@@ -441,22 +442,22 @@ fun ConnectivityImeiScreen(
 
             // 1) Kablosuz Donanimlar
             val rSt = TestStatus.valueOf(radioStatus)
-            FlatCard(borderColor = if (rSt != TestStatus.PENDING) statusColorClean(rSt) else CardBorder) {
+            FlatCard(borderColor = if (rSt != TestStatus.PENDING) statusColorClean(rSt) else null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Kablosuz ve Ağ Donanımı", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Kablosuz ve Ağ", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                     StatusTag(rSt.label, statusColorClean(rSt))
                 }
-                KeyValueRow("Aktif Ağ", radio.networkLabel, if (radio.isOnline) AccentBlue else TextMuted)
-                KeyValueRow("Wi-Fi", radio.wifiState, if (radio.hasWifi) TextPrimary else TextMuted)
+                KeyValueRow("Aktif Ağ", radio.networkLabel, if (radio.isOnline) cs.primary else cs.onSurfaceVariant)
+                KeyValueRow("Wi-Fi", radio.wifiState, if (radio.hasWifi) cs.onSurface else cs.onSurfaceVariant)
                 if (radio.hasWifi) KeyValueRow("Wi-Fi Bantları", radio.wifiBands, mono = true)
-                KeyValueRow("Hücresel / SIM", radio.simState, if (radio.hasCellular) TextPrimary else TextMuted)
+                KeyValueRow("Hücresel / SIM", radio.simState, if (radio.hasCellular) cs.onSurface else cs.onSurfaceVariant)
                 if (radio.operatorName != "-") KeyValueRow("Operatör", radio.operatorName)
-                KeyValueRow("Bluetooth", radio.btState, if (radio.hasBluetooth) TextPrimary else TextMuted)
-                KeyValueRow("NFC", radio.nfcState, if (radio.hasNfc) TextPrimary else TextMuted)
+                KeyValueRow("Bluetooth", radio.btState, if (radio.hasBluetooth) cs.onSurface else cs.onSurfaceVariant)
+                KeyValueRow("NFC", radio.nfcState, if (radio.hasNfc) cs.onSurface else cs.onSurfaceVariant)
 
                 Button(
                     onClick = {
@@ -472,21 +473,22 @@ fun ConnectivityImeiScreen(
                             )
                         )
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
                 ) {
-                    Text("Bağlantıları Doğrula", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Bağlantıları Doğrula")
                 }
             }
 
-            // 2) NFC Kart Okuma Testi (Root'suz)
+            // 2) NFC Kart Okuma
             val nSt = TestStatus.valueOf(nfcStatus)
             FlatCard(
                 borderColor = when {
-                    nfcScanning -> AccentBlue
+                    nfcScanning -> cs.primary
                     nSt != TestStatus.PENDING -> statusColorClean(nSt)
-                    else -> CardBorder
+                    else -> null
                 }
             ) {
                 Row(
@@ -494,61 +496,59 @@ fun ConnectivityImeiScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("NFC Kart Okuma", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("NFC Kart Okuma", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                     StatusTag(
                         label = if (!radio.hasNfc) "Yok" else nSt.label,
-                        color = if (!radio.hasNfc) TextMuted else statusColorClean(nSt)
+                        color = if (!radio.hasNfc) cs.onSurfaceVariant else statusColorClean(nSt)
                     )
                 }
-                Text(
-                    text = if (!radio.hasNfc) "NFC donanımı yok" else nfcHint,
-                    color = if (nSt == TestStatus.PASS) AccentGreen else if (nfcScanning) AccentBlue else TextMuted,
-                    fontSize = 12.sp
-                )
+                if (nfcHint.isNotBlank() || !radio.hasNfc) {
+                    Text(
+                        text = if (!radio.hasNfc) "NFC donanımı yok" else nfcHint,
+                        color = if (nSt == TestStatus.PASS) sem.pass else if (nfcScanning) cs.primary else cs.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 if (nfcCardUid.isNotBlank()) {
-                    KeyValueRow("Kart UID", nfcCardUid, AccentGreen, mono = true)
+                    KeyValueRow("Kart UID", nfcCardUid, sem.pass, mono = true)
                     KeyValueRow("Teknoloji", nfcCardTech, mono = true)
                 }
                 if (radio.hasNfc && !radio.nfcEnabled) {
                     OutlinedButton(
-                        onClick = {
-                            runCatching { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, AccentBlue),
-                        modifier = Modifier.fillMaxWidth().height(40.dp)
+                        onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) } },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
                     ) {
-                        Text("NFC Ayarını Aç", color = AccentBlue, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("NFC Ayarını Aç")
                     }
                 }
                 Button(
-                    onClick = {
-                        if (nfcScanning) stopNfcReader() else startNfcReader()
-                    },
+                    onClick = { if (nfcScanning) stopNfcReader() else startNfcReader() },
                     enabled = radio.hasNfc && radio.nfcEnabled,
-                    colors = ButtonDefaults.buttonColors(containerColor = if (nfcScanning) AccentRed else AccentBlue),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                    colors = if (nfcScanning) {
+                        ButtonDefaults.buttonColors(containerColor = sem.fail, contentColor = Color.White)
+                    } else ButtonDefaults.buttonColors(),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
                 ) {
-                    Text(
-                        if (nfcScanning) "Okumayı Durdur" else "NFC Kart Okumayı Başlat",
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp
-                    )
+                    Text(if (nfcScanning) "Okumayı Durdur" else "NFC Kart Okumayı Başlat")
                 }
             }
 
             // 3) GPS / Konum
             val gSt = TestStatus.valueOf(gpsStatus)
-            FlatCard(borderColor = if (gSt != TestStatus.PENDING) statusColorClean(gSt) else CardBorder) {
+            FlatCard(borderColor = if (gSt != TestStatus.PENDING) statusColorClean(gSt) else null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Konum", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    StatusTag(if (!radio.hasGpsHw) "Yok" else gSt.label, if (!radio.hasGpsHw) TextMuted else statusColorClean(gSt))
+                    Text("Konum", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                    StatusTag(if (!radio.hasGpsHw) "Yok" else gSt.label, if (!radio.hasGpsHw) cs.onSurfaceVariant else statusColorClean(gSt))
                 }
                 OptionRow(
                     label = "Zaman Aşımı",
@@ -557,11 +557,13 @@ fun ConnectivityImeiScreen(
                     enabled = !gpsRunning,
                     onSelect = { gpsTimeoutSec = it }
                 )
-                Text(
-                    text = if (gpsRunning) "$gpsDetail $gpsElapsed/$gpsTimeoutSec sn" else gpsDetail,
-                    color = if (gSt == TestStatus.PASS) AccentGreen else TextMuted,
-                    fontSize = 12.sp
-                )
+                if (gpsDetail.isNotBlank() || gpsRunning) {
+                    Text(
+                        text = if (gpsRunning) "$gpsDetail ($gpsElapsed/$gpsTimeoutSec sn)" else gpsDetail,
+                        color = if (gSt == TestStatus.PASS) sem.pass else cs.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 Button(
                     onClick = {
                         if (gpsRunning) {
@@ -579,27 +581,27 @@ fun ConnectivityImeiScreen(
                         }
                     },
                     enabled = radio.hasGpsHw,
-                    colors = ButtonDefaults.buttonColors(containerColor = if (gpsRunning) AccentRed else AccentBlue),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                    colors = if (gpsRunning) {
+                        ButtonDefaults.buttonColors(containerColor = sem.fail, contentColor = Color.White)
+                    } else ButtonDefaults.buttonColors(),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
                 ) {
-                    Text(
-                        if (gpsRunning) "Aramayı Durdur" else "Konum Testini Başlat",
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp
-                    )
+                    Text(if (gpsRunning) "Durdur" else "Konum Testini Başlat")
                 }
             }
 
             if (onNextInFlow != null) {
                 Button(
                     onClick = { stopGpsSearch(); stopNfcReader(); onNextInFlow() },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
                 ) {
-                    Text("Raporu Görüntüle", color = NavyBg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text("Raporu Görüntüle")
                 }
             }
         }

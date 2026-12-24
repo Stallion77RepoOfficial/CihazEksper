@@ -68,7 +68,6 @@ data class DeviceSnapshot(
     val storageFreeGb: String = "-",
     val storageTotalGb: String = "-",
     val refreshRateHz: Int = 60,
-    val isOfflineReady: Boolean = true,
     val hasInternet: Boolean = false,
     val networkLabel: String = "Çevrimdışı",
     val capabilities: List<HardwareCapability> = emptyList()

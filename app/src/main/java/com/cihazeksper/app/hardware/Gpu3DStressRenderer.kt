@@ -101,7 +101,7 @@ class Gpu3DStressRenderer(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0.035f, 0.047f, 0.075f, 1.0f)
+        GLES20.glClearColor(0.067f, 0.078f, 0.075f, 1.0f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LEQUAL)
 
@@ -205,7 +205,7 @@ class Gpu3DStressRenderer(
                 val s = 1.05f + pass * 0.04f
                 Matrix.scaleM(modelMatrix, 0, s, s, s)
                 GLES20.glUniform1f(uWaveAmp, 0.08f)
-                GLES20.glUniform3f(uBaseColor, 0.22f, 0.56f, 0.98f)
+                GLES20.glUniform3f(uBaseColor, 0.12f, 0.68f, 0.56f)
                 drawMesh(knot)
             }
 
@@ -593,7 +593,7 @@ class Gpu3DStressRenderer(
 
                 float dist = length(uCameraPos - vWorldPos);
                 float fog = clamp((dist - 6.0) / 18.0, 0.0, 1.0);
-                vec3 bg = vec3(0.035, 0.047, 0.075);
+                vec3 bg = vec3(0.067, 0.078, 0.075);
                 gl_FragColor = vec4(mix(color, bg, fog), 1.0);
             }
         """

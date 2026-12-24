@@ -8,20 +8,27 @@ import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.max
 
+enum class ThemeMode(val label: String) {
+    SYSTEM("Sistem"),
+    LIGHT("Açık"),
+    DARK("Koyu")
+}
+
 enum class OperationMode(val label: String, val shortLabel: String, val description: String) {
     STANDARD(
         label = "Standart",
         shortLabel = "Standart",
-        description = "Ek yetki gerektirmeyen donanım testleri."
+        description = "Ek yetki gerektirmeyen donanım testleri"
     ),
     ROOT_LIBSU(
         label = "Gelişmiş Servis",
         shortLabel = "Root",
-        description = "Salt-okunur libsu ile pil döngüsü, UFS ömrü, Knox, USB-C nem ve oto IMEI."
+        description = "Salt-okunur libsu ile 18 donanım ve çekirdek denetimi"
     )
 }
 
 data class AppSettings(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val operationMode: OperationMode = OperationMode.STANDARD,
     val compareDefaultDiffOnly: Boolean = false,
     val compareShowPriceDelta: Boolean = true,
@@ -44,9 +51,12 @@ class AppSettingsRepository(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun load(): AppSettings {
+        val themeName = prefs.getString(KEY_THEME, ThemeMode.SYSTEM.name)
+        val theme = runCatching { ThemeMode.valueOf(themeName ?: "") }.getOrDefault(ThemeMode.SYSTEM)
         val modeName = prefs.getString(KEY_MODE, OperationMode.STANDARD.name)
         val mode = runCatching { OperationMode.valueOf(modeName ?: "") }.getOrDefault(OperationMode.STANDARD)
         return AppSettings(
+            themeMode = theme,
             operationMode = mode,
             compareDefaultDiffOnly = prefs.getBoolean(KEY_COMPARE_DIFF_ONLY, false),
             compareShowPriceDelta = prefs.getBoolean(KEY_COMPARE_PRICE_DELTA, true),
@@ -68,6 +78,7 @@ class AppSettingsRepository(context: Context) {
 
     fun save(settings: AppSettings) {
         prefs.edit()
+            .putString(KEY_THEME, settings.themeMode.name)
             .putString(KEY_MODE, settings.operationMode.name)
             .putBoolean(KEY_COMPARE_DIFF_ONLY, settings.compareDefaultDiffOnly)
             .putBoolean(KEY_COMPARE_PRICE_DELTA, settings.compareShowPriceDelta)
@@ -85,6 +96,7 @@ class AppSettingsRepository(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "cihaz_eksper_settings"
+        private const val KEY_THEME = "theme_mode"
         private const val KEY_MODE = "operation_mode"
         private const val KEY_COMPARE_DIFF_ONLY = "compare_diff_only"
         private const val KEY_COMPARE_PRICE_DELTA = "compare_price_delta"

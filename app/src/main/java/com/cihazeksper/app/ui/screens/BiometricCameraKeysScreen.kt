@@ -18,7 +18,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -28,7 +27,7 @@ import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
 import com.cihazeksper.app.ui.components.*
-import com.cihazeksper.app.ui.theme.*
+import com.cihazeksper.app.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -68,7 +67,7 @@ private fun inspectBiometrics(context: Context): BiometricCapabilityState {
             BiometricManager.BIOMETRIC_SUCCESS ->
                 BiometricCapabilityState(hasFp, hasFace, true, "Hazır")
             BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ->
-                BiometricCapabilityState(hasFp, hasFace, false, "Ayarlarda kayıtlı biyometri yok")
+                BiometricCapabilityState(hasFp, hasFace, false, "Kayıtlı biyometri yok")
             BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE ->
                 BiometricCapabilityState(hasFp, hasFace, false, "Donanım meşgul")
             else ->
@@ -82,7 +81,7 @@ private fun inspectBiometrics(context: Context): BiometricCapabilityState {
             BiometricManager.BIOMETRIC_SUCCESS ->
                 BiometricCapabilityState(hasFp, hasFace, true, "Hazır")
             BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ->
-                BiometricCapabilityState(hasFp, hasFace, false, "Ayarlarda kayıtlı biyometri yok")
+                BiometricCapabilityState(hasFp, hasFace, false, "Kayıtlı biyometri yok")
             else ->
                 BiometricCapabilityState(hasFp, hasFace, false, "Kullanılamıyor")
         }
@@ -136,6 +135,8 @@ fun BiometricCameraKeysScreen(
     onNextInFlow: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
     val scope = rememberCoroutineScope()
 
     var bioCap by remember { mutableStateOf(inspectBiometrics(context)) }
@@ -174,15 +175,13 @@ fun BiometricCameraKeysScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose {
-            runCatching { activeCancelSignal?.cancel() }
-        }
+        onDispose { runCatching { activeCancelSignal?.cancel() } }
     }
 
     fun launchBiometricTest() {
         bioCap = inspectBiometrics(context)
         if (!bioCap.hasFingerprint && !bioCap.hasFace) {
-            bioNote = "Bu cihazda biyometrik sensör yok."
+            bioNote = "Biyometrik donanım yok."
             return
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
@@ -211,10 +210,11 @@ fun BiometricCameraKeysScreen(
 
         val builder = BiometricPrompt.Builder(context)
             .setTitle("Biyometrik Doğrulama")
-            .setSubtitle("Parmak izi veya yüz tanıma sensörünü doğrulayın")
+            .setSubtitle("Parmak izi veya yüz tanıma")
             .setNegativeButton("İptal", executor) { _, _ ->
-                bioStatus = TestStatus.WARN.name
-                bioNote = "Doğrulama iptal edildi"
+                if (bioStatus != TestStatus.PASS.name) {
+                    bioNote = "İptal edildi"
+                }
             }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             builder.setAllowedAuthenticators(
@@ -233,13 +233,13 @@ fun BiometricCameraKeysScreen(
                         val elapsedMs = (System.currentTimeMillis() - promptStartMs).coerceAtLeast(100L)
                         val elapsedSec = elapsedMs / 1000.0
                         bioStatus = TestStatus.PASS.name
-                        bioNote = String.format(Locale.US, "Canlı eşleşme doğrulandı, %.1f sn", elapsedSec)
+                        bioNote = String.format(Locale.US, "Doğrulandı, %.1f sn", elapsedSec)
                         onResultRecorded(
                             TestResult(
                                 category = TestCategory.BIOMETRIC,
                                 testName = "Biyometrik Sensör",
                                 status = TestStatus.PASS,
-                                measuredValue = String.format(Locale.US, "Canlı doğrulama başarılı, %.1f sn", elapsedSec),
+                                measuredValue = String.format(Locale.US, "Canlı doğrulama, %.1f sn", elapsedSec),
                                 durationMs = elapsedMs
                             )
                         )
@@ -248,21 +248,26 @@ fun BiometricCameraKeysScreen(
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
                         val cancelled = errorCode == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED ||
                             errorCode == BiometricPrompt.BIOMETRIC_ERROR_CANCELED
-                        val st = if (cancelled) TestStatus.WARN else TestStatus.FAIL
-                        bioStatus = st.name
-                        bioNote = errString?.toString().orEmpty().ifBlank { "Doğrulama tamamlanamadı" }
+                        if (cancelled) {
+                            if (bioStatus != TestStatus.PASS.name) {
+                                bioNote = "İptal edildi"
+                            }
+                            return
+                        }
+                        bioStatus = TestStatus.FAIL.name
+                        bioNote = errString?.toString().orEmpty().ifBlank { "Doğrulama başarısız" }
                         onResultRecorded(
                             TestResult(
                                 category = TestCategory.BIOMETRIC,
                                 testName = "Biyometrik Sensör",
-                                status = st,
+                                status = TestStatus.FAIL,
                                 measuredValue = bioNote
                             )
                         )
                     }
 
                     override fun onAuthenticationFailed() {
-                        bioNote = "Eşleşme başarısız, tekrar deneyin"
+                        bioNote = "Eşleşmedi, tekrar deneyin"
                     }
                 }
             )
@@ -283,7 +288,7 @@ fun BiometricCameraKeysScreen(
 
             val flashCam = list.firstOrNull { it.hasFlash }
             var flashOk = false
-            var flashSummary = "Flaş donanımı yok"
+            var flashSummary = "Flaş yok"
 
             if (flashCam != null) {
                 val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -295,10 +300,10 @@ fun BiometricCameraKeysScreen(
                 }
                 if (res.isFailure) {
                     runCatching { cm.setTorchMode(flashCam.id, false) }
-                    flashSummary = "Flaş açılamadı (${res.exceptionOrNull()?.localizedMessage ?: "meşgul"})"
+                    flashSummary = "Flaş açılamadı"
                 } else {
                     flashOk = true
-                    flashSummary = "Flaş ${flashDurationMs} ms çalıştırıldı"
+                    flashSummary = "Flaş ${flashDurationMs} ms"
                 }
             }
 
@@ -330,7 +335,7 @@ fun BiometricCameraKeysScreen(
         else -> TestStatus.PENDING
     }
 
-    Scaffold(containerColor = NavyBg) { padding ->
+    Scaffold(containerColor = cs.background) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -341,77 +346,55 @@ fun BiometricCameraKeysScreen(
         ) {
             DiagnosticTopBar(
                 title = "Biyometrik, Kamera ve Tuşlar",
-                subtitle = "Parmak izi, yüz tanıma, kamera ve ses tuşları",
                 onBack = onBack
             )
 
             // 1) Biyometrik
-            FlatCard(borderColor = if (bioSt != TestStatus.PENDING) statusColorClean(bioSt) else CardBorder) {
+            FlatCard(borderColor = if (bioSt != TestStatus.PENDING) statusColorClean(bioSt) else null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Biyometrik Sensörler", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Biyometrik Sensörler", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                     StatusTag(
                         label = if (!bioCap.hasFingerprint && !bioCap.hasFace) "Yok" else bioSt.label,
-                        color = if (!bioCap.hasFingerprint && !bioCap.hasFace) TextMuted else statusColorClean(bioSt)
+                        color = if (!bioCap.hasFingerprint && !bioCap.hasFace) cs.onSurfaceVariant else statusColorClean(bioSt)
                     )
                 }
-                val fpLabel = when {
-                    !bioCap.hasFingerprint -> "Yok"
-                    bioSt == TestStatus.PASS -> "Geçti"
-                    bioSt == TestStatus.FAIL -> "Kaldı"
-                    bioSt == TestStatus.WARN -> "Uyarı"
-                    else -> "Bekliyor"
-                }
-                val fpColor = when {
-                    !bioCap.hasFingerprint -> TextMuted
-                    bioSt != TestStatus.PENDING -> statusColorClean(bioSt)
-                    else -> TextMuted
-                }
-                val faceLabel = when {
-                    !bioCap.hasFace -> "Yok"
-                    bioSt == TestStatus.PASS -> "Geçti"
-                    bioSt == TestStatus.FAIL -> "Kaldı"
-                    bioSt == TestStatus.WARN -> "Uyarı"
-                    else -> "Bekliyor"
-                }
-                val faceColor = when {
-                    !bioCap.hasFace -> TextMuted
-                    bioSt != TestStatus.PENDING -> statusColorClean(bioSt)
-                    else -> TextMuted
-                }
-                KeyValueRow("Parmak İzi", fpLabel, fpColor)
-                KeyValueRow("Yüz Tanıma", faceLabel, faceColor)
+                val fpLabel = if (!bioCap.hasFingerprint) "Yok" else bioSt.label
+                val faceLabel = if (!bioCap.hasFace) "Yok" else bioSt.label
+                KeyValueRow("Parmak İzi", fpLabel, if (!bioCap.hasFingerprint) cs.onSurfaceVariant else statusColorClean(bioSt))
+                KeyValueRow("Yüz Tanıma", faceLabel, if (!bioCap.hasFace) cs.onSurfaceVariant else statusColorClean(bioSt))
                 if (bioNote.isNotBlank()) {
-                    Text(bioNote, color = statusColorClean(bioSt), fontSize = 12.sp)
+                    Text(bioNote, color = statusColorClean(bioSt), style = MaterialTheme.typography.bodySmall)
                 }
                 Button(
                     onClick = { launchBiometricTest() },
                     enabled = bioCap.hasFingerprint || bioCap.hasFace,
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
                 ) {
-                    Text("Doğrulamayı Başlat", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Doğrulamayı Başlat")
                 }
             }
 
             // 2) Kamera ve Flas
-            FlatCard(borderColor = if (camSt != TestStatus.PENDING) statusColorClean(camSt) else CardBorder) {
+            FlatCard(borderColor = if (camSt != TestStatus.PENDING) statusColorClean(camSt) else null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Kamera ve Flaş", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Kamera ve Flaş", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                     StatusTag(camSt.label, statusColorClean(camSt))
                 }
                 if (camError != null) {
-                    Text(camError!!, color = AccentRed, fontSize = 12.sp)
+                    Text(camError!!, color = sem.fail, style = MaterialTheme.typography.bodySmall)
                 } else if (cameras.isEmpty()) {
-                    Text("Kamera sensörleri okunuyor", color = TextMuted, fontSize = 12.sp)
+                    Text("Sensörler okunuyor", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 } else {
                     cameras.forEach { cam ->
                         KeyValueRow(
@@ -423,7 +406,7 @@ fun BiometricCameraKeysScreen(
                 }
 
                 OptionRow(
-                    label = "Flaş Test Süresi",
+                    label = "Flaş Süresi",
                     options = listOf(500L to "500 ms", 1000L to "1 sn", 2000L to "2 sn"),
                     selected = flashDurationMs,
                     enabled = !flashRunning,
@@ -431,36 +414,31 @@ fun BiometricCameraKeysScreen(
                 )
 
                 if (camNote.isNotBlank()) {
-                    Text(camNote, color = statusColorClean(camSt), fontSize = 12.sp)
+                    Text(camNote, color = statusColorClean(camSt), style = MaterialTheme.typography.bodySmall)
                 }
 
                 Button(
                     onClick = { runCameraFlashTest() },
                     enabled = !flashRunning,
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
                 ) {
-                    Text(
-                        if (flashRunning) "Flaş Çalıştırılıyor" else "Kamera ve Flaşı Test Et",
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp
-                    )
+                    Text(if (flashRunning) "Flaş Çalıştırılıyor" else "Kamera ve Flaşı Test Et")
                 }
             }
 
             // 3) Fiziksel Ses Tuslari
-            FlatCard(borderColor = if (keysSt == TestStatus.PASS) AccentGreen else CardBorder) {
+            FlatCard(borderColor = if (keysSt == TestStatus.PASS) sem.pass else null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Fiziksel Ses Tuşları", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Fiziksel Ses Tuşları", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                     StatusTag(keysSt.label, statusColorClean(keysSt))
                 }
-                Text("Cihazın yanındaki Ses Açma ve Ses Kısma tuşlarına basın.", color = TextMuted, fontSize = 12.sp)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     KeyStateBox("Ses Açma", volumeUpVerified, Modifier.weight(1f))
                     KeyStateBox("Ses Kısma", volumeDownVerified, Modifier.weight(1f))
@@ -471,7 +449,7 @@ fun BiometricCameraKeysScreen(
                             keysRecorded = false
                             onResetKeys()
                         }) {
-                            Text("Sıfırla", color = TextMuted, fontSize = 12.sp)
+                            Text("Sıfırla")
                         }
                     }
                 }
@@ -480,11 +458,12 @@ fun BiometricCameraKeysScreen(
             if (onNextInFlow != null) {
                 OutlinedButton(
                     onClick = onNextInFlow,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, CardBorder),
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
                 ) {
-                    Text("Sonraki Test: Bağlantılar", color = TextPrimary, fontSize = 13.sp)
+                    Text("Sonraki: Bağlantılar")
                 }
             }
         }
@@ -493,20 +472,22 @@ fun BiometricCameraKeysScreen(
 
 @Composable
 private fun KeyStateBox(label: String, pressed: Boolean, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
     Surface(
-        color = if (pressed) AccentGreen.copy(alpha = 0.14f) else SurfaceElevated,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, if (pressed) AccentGreen else CardBorder),
+        color = if (pressed) sem.passContainer.copy(alpha = 0.55f) else cs.surfaceContainerHigh,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, if (pressed) sem.pass else cs.outlineVariant.copy(alpha = 0.6f)),
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp),
+            modifier = Modifier.padding(vertical = 12.dp, horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(label, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(label, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
             Text(
-                if (pressed) "Geçti" else "Bekliyor",
-                color = if (pressed) AccentGreen else TextMuted,
+                text = if (pressed) "Geçti" else "Basın",
+                color = if (pressed) sem.pass else cs.onSurfaceVariant,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold
             )

@@ -7,13 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import com.cihazeksper.app.data.model.*
 
 /**
- * Kişisel Kısıt (Offline Çalışma): Tüm ekspertiz kayıtlarını cihaz içi SQLite veritabanında
- * (cihaz_eksper.db) internet veya bulut gerektirmeden saklar.
- *
- * Hafta 4 AI Kod Denetimi Düzeltmeleri (#2):
- * - N+1 SQL sorgu problemi giderildi: loadAllInspections() artık sabit 2 sorguda tüm sonuçları gruplar.
- * - Girdi doğrulama eklendi: boş sonuç listesi, 0..100 dışı skor ve boş model/metin koruması.
- * - Tüm çağrılar ViewModel üzerinden Dispatchers.IO iş parçacığında hata yakalamalı çalıştırılır.
+ * Tüm ekspertiz kayıtlarını cihaz içi SQLite veritabanında (cihaz_eksper.db) çevrimdışı saklar.
  */
 class InspectionDatabaseHelper(context: Context) :
     SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {

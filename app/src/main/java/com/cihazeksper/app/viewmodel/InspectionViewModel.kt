@@ -38,7 +38,7 @@ enum class AppRoute {
     STRESS_TEST,
     STORAGE_TEST,
     BIOMETRIC_CAMERA_TEST,
-    CONNECTIVITY_IMEI_TEST,
+    CONNECTIVITY_TEST,
     REPORT,
     HISTORY,
     COMPARE_REPORTS,
@@ -287,10 +287,6 @@ class InspectionViewModel(application: Application) : AndroidViewModel(applicati
                 errorMessage = null
             )
         }
-    }
-
-    fun updateImeiStatus(status: String) {
-        _uiState.update { it.copy(imeiStatus = status, reportSaved = false) }
     }
 
     fun updateSessionNotes(notes: String) {

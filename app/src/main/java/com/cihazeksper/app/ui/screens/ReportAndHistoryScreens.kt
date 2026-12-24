@@ -42,7 +42,7 @@ import com.cihazeksper.app.data.export.ReportExporter
 import com.cihazeksper.app.data.model.*
 import com.cihazeksper.app.data.valuation.DeviceValuationEngine
 import com.cihazeksper.app.ui.components.*
-import com.cihazeksper.app.ui.theme.*
+import com.cihazeksper.app.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,6 +92,8 @@ fun ReportSummaryScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
     val scope = rememberCoroutineScope()
 
     var customPriceInput by rememberSaveable { mutableStateOf("") }
@@ -105,10 +107,10 @@ fun ReportSummaryScreen(
 
     val score = valuation.weightedScore
     val scoreColor = when {
-        results.isEmpty() -> TextMuted
-        score >= 80 -> AccentGreen
-        score >= 55 -> AccentAmber
-        else -> AccentRed
+        results.isEmpty() -> cs.onSurfaceVariant
+        score >= 80 -> sem.pass
+        score >= 55 -> sem.warn
+        else -> sem.fail
     }
 
     var localNotice by remember { mutableStateOf<String?>(null) }
@@ -145,7 +147,7 @@ fun ReportSummaryScreen(
                 val res = withContext(Dispatchers.IO) {
                     PdfCertificateGenerator.writePdfToUri(context, uri, bytes)
                 }
-                localNotice = if (res.isSuccess) "PDF güven belgesi cihaza kaydedildi." else "PDF kaydedilemedi."
+                localNotice = if (res.isSuccess) "PDF kaydedildi." else "PDF kaydedilemedi."
             }
         }
     }
@@ -172,39 +174,34 @@ fun ReportSummaryScreen(
             }
             isPdfBusy = false
             certRes.onSuccess(onReady).onFailure {
-                localNotice = "Belge oluşturulamadı: ${it.localizedMessage ?: "Bilinmeyen hata"}"
+                localNotice = it.localizedMessage ?: "PDF oluşturulamadı"
             }
         }
     }
 
-    // QR Guven Belgesi Onizleme Diyalogu
     qrPreviewCert?.let { cert ->
         AlertDialog(
             onDismissRequest = { qrPreviewCert = null },
-            containerColor = CardBg,
             title = {
                 Column {
                     Text(
-                        text = if (branding.isCorporate) "Kurumsal QR Sertifika" else "QR Güven Belgesi",
-                        color = TextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold
+                        text = if (branding.isCorporate) "Kurumsal QR Sertifika" else "QR Sertifika",
+                        style = MaterialTheme.typography.titleMedium
                     )
                     if (branding.shopName.isNotBlank()) {
-                        Text(branding.shopName.trim(), color = TextMuted, fontSize = 12.sp)
+                        Text(branding.shopName.trim(), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     }
-                    Text(cert.verificationCode, color = AccentBlue, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    Text(cert.verificationCode, color = cs.primary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                 }
             },
             text = {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .background(Color.White, RoundedCornerShape(10.dp))
+                            .background(Color.White, RoundedCornerShape(12.dp))
                             .padding(10.dp)
                     ) {
                         Image(
@@ -213,11 +210,6 @@ fun ReportSummaryScreen(
                             modifier = Modifier.size(210.dp)
                         )
                     }
-                    Text(
-                        "Alıcı veya satıcı kamera ile okuttuğunda skor, tahmini değer, IMEI ve doğrulama kodu görünür.",
-                        color = TextMuted,
-                        fontSize = 11.5.sp
-                    )
                 }
             },
             confirmButton = {
@@ -231,18 +223,18 @@ fun ReportSummaryScreen(
                         if (res.isFailure) localNotice = "PDF paylaşım uygulaması bulunamadı."
                     }
                 }) {
-                    Text("PDF Paylaş", color = AccentBlue, fontWeight = FontWeight.SemiBold)
+                    Text("PDF Paylaş")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { qrPreviewCert = null }) {
-                    Text("Kapat", color = TextPrimary)
+                    Text("Kapat")
                 }
             }
         )
     }
 
-    Scaffold(containerColor = NavyBg) { padding ->
+    Scaffold(containerColor = cs.background) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -252,19 +244,19 @@ fun ReportSummaryScreen(
         ) {
             DiagnosticTopBar(
                 title = "Rapor",
-                subtitle = "${snapshot.deviceModel}, ${results.size} sonuç",
+                subtitle = "${snapshot.deviceModel} · ${results.size} test",
                 onBack = onBack
             )
 
             errorMessage?.let { err ->
-                FlatCard(borderColor = AccentRed) {
-                    Text(err, color = AccentRed, fontSize = 12.sp)
+                FlatCard(borderColor = sem.fail.copy(alpha = 0.7f)) {
+                    Text(err, color = sem.fail, style = MaterialTheme.typography.bodySmall)
                 }
             }
 
             (localNotice ?: userMessage)?.let { msg ->
-                FlatCard(borderColor = AccentGreen) {
-                    Text(msg, color = AccentGreen, fontSize = 12.sp)
+                FlatCard(borderColor = sem.pass.copy(alpha = 0.7f)) {
+                    Text(msg, color = sem.pass, style = MaterialTheme.typography.bodySmall)
                 }
             }
 
@@ -272,7 +264,6 @@ fun ReportSummaryScreen(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // 1) Genel Skor Karti
                 item {
                     FlatCard {
                         Row(
@@ -295,31 +286,21 @@ fun ReportSummaryScreen(
                                 )
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = valuation.conditionLabel,
-                                    color = TextPrimary,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Text(valuation.conditionLabel, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                                 val passCount = results.count { it.status == TestStatus.PASS }
                                 val warnCount = results.count { it.status == TestStatus.WARN }
                                 val failCount = results.count { it.status == TestStatus.FAIL }
-                                Text("Geçti: $passCount   Uyarı: $warnCount   Kaldı: $failCount", color = TextMuted, fontSize = 12.sp)
+                                Text("Geçti: $passCount   Uyarı: $warnCount   Kaldı: $failCount", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                                 Text(
-                                    String.format(
-                                        Locale.US,
-                                        "Pil: %.1f -> %.1f C, IMEI: %s",
-                                        sessionStartTempC, snapshot.batteryTempC, imeiStatus
-                                    ),
-                                    color = TextMuted,
-                                    fontSize = 11.5.sp
+                                    String.format(Locale.US, "Pil %.1f -> %.1f C · IMEI: %s", sessionStartTempC, snapshot.batteryTempC, imeiStatus),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant
                                 )
                             }
                         }
                     }
                 }
 
-                // 2) Parca Bazli Deger Tahmini Karti
                 if (includeValuation) {
                     item {
                         FlatCard {
@@ -328,11 +309,11 @@ fun ReportSummaryScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                SectionLabel("Parça Bazlı Değer Tahmini")
+                                SectionLabel("Değer Tahmini")
                                 Text(
                                     text = if (valuation.totalDeductionPct == 0) "Kesinti yok" else "-%${valuation.totalDeductionPct}",
-                                    color = if (valuation.totalDeductionPct == 0) AccentGreen else AccentAmber,
-                                    fontSize = 11.5.sp,
+                                    color = if (valuation.totalDeductionPct == 0) sem.pass else sem.warn,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     fontFamily = FontFamily.Monospace
                                 )
@@ -340,20 +321,20 @@ fun ReportSummaryScreen(
 
                             Text(
                                 text = "${DeviceValuationEngine.formatTry(valuation.estimatedMinTry)} – ${DeviceValuationEngine.formatTry(valuation.estimatedMaxTry)}",
-                                color = TextPrimary,
-                                fontSize = 18.sp,
+                                color = cs.onSurface,
+                                fontSize = 19.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
 
                             KeyValueRow(
-                                if (valuation.isCustomReference) "Girilen Temiz 2. El Referansı" else "Donanım Sınıfı Referansı",
+                                if (valuation.isCustomReference) "Girilen Referans" else "Referans Fiyat",
                                 DeviceValuationEngine.formatTry(valuation.baseReferenceTry),
                                 mono = true
                             )
 
                             if (valuation.deductions.isNotEmpty()) {
-                                HorizontalDivider(color = CardBorder)
+                                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
                                 valuation.deductions.forEach { d ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -361,12 +342,12 @@ fun ReportSummaryScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                                            Text(d.category.displayName, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                            Text(d.reason, color = TextMuted, fontSize = 11.sp)
+                                            Text(d.category.displayName, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+                                            Text(d.reason, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                                         }
                                         Text(
                                             text = "-${DeviceValuationEngine.formatTry(d.deductionTry)} · -%${d.deductionPct}",
-                                            color = AccentAmber,
+                                            color = sem.warn,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             fontFamily = FontFamily.Monospace
@@ -381,33 +362,21 @@ fun ReportSummaryScreen(
                                     val digits = raw.filter { it.isDigit() }
                                     if (digits.length <= 6) customPriceInput = digits
                                 },
-                                label = { Text("Temiz 2. El Piyasa Fiyatı, TL", color = TextMuted, fontSize = 11.5.sp) },
-                                placeholder = {
-                                    Text(
-                                        "Otomatik: ${valuation.baseReferenceTry}",
-                                        color = TextMuted.copy(alpha = 0.6f),
-                                        fontSize = 12.sp
-                                    )
-                                },
+                                label = { Text("Temiz 2. El Fiyatı (TL)") },
+                                placeholder = { Text("${valuation.baseReferenceTry}") },
                                 singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = TextPrimary,
-                                    unfocusedTextColor = TextPrimary,
-                                    focusedBorderColor = AccentBlue,
-                                    unfocusedBorderColor = CardBorder
-                                ),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
                 }
 
-                // 3) Modul Bazli Puan Kirilimi
                 if (valuation.modules.isNotEmpty()) {
                     item {
                         FlatCard {
-                            SectionLabel("Modül Bazlı Puan Kırılımı")
+                            SectionLabel("Modül Puanları")
                             valuation.modules.forEach { mod ->
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(
@@ -415,13 +384,9 @@ fun ReportSummaryScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        Text("${mod.category.displayName} · %${mod.weight}", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
                                         Text(
-                                            "${mod.category.displayName} · %${mod.weight}",
-                                            color = TextPrimary,
-                                            fontSize = 12.5.sp
-                                        )
-                                        Text(
-                                            "${mod.score}/100",
+                                            text = "${mod.score}/100",
                                             color = statusColorClean(mod.status),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -431,8 +396,10 @@ fun ReportSummaryScreen(
                                     LinearProgressIndicator(
                                         progress = { (mod.score / 100f).coerceIn(0f, 1f) },
                                         color = statusColorClean(mod.status),
-                                        trackColor = CardBorder,
-                                        modifier = Modifier.fillMaxWidth().height(5.dp)
+                                        trackColor = cs.surfaceContainerHighest,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
                                     )
                                 }
                             }
@@ -440,33 +407,25 @@ fun ReportSummaryScreen(
                     }
                 }
 
-                // 4) Ekspertiz Notu
                 item {
                     OutlinedTextField(
                         value = notes,
                         onValueChange = { if (it.length <= 240) onNotesChanged(it) },
-                        label = { Text("Ekspertiz Notu", color = TextMuted, fontSize = 12.sp) },
-                        placeholder = { Text("Kasa durumu, pil değişimi, ekran koruyucu vb.", color = TextMuted.copy(alpha = 0.6f), fontSize = 12.sp) },
+                        label = { Text("Not") },
                         singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedBorderColor = AccentBlue,
-                            unfocusedBorderColor = CardBorder
-                        ),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
 
-                // 5) Detayli Test Sonuclari
                 if (results.isEmpty()) {
                     item {
                         FlatCard {
-                            Text("Rapor ve PDF güven belgesi için en az bir test çalıştırın.", color = TextMuted, fontSize = 13.sp)
+                            Text("Henüz test sonucu yok.", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 } else {
-                    item { SectionLabel("Test Sonuçları (${results.size})") }
+                    item { SectionLabel("Sonuçlar (${results.size})") }
                     items(results) { res ->
                         FlatCard {
                             Row(
@@ -475,8 +434,8 @@ fun ReportSummaryScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(res.testName, color = TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                                    Text(res.measuredValue, color = TextMuted, fontSize = 11.5.sp)
+                                    Text(res.testName, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                                    Text(res.measuredValue, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 StatusTag(res.status.label, statusColorClean(res.status))
@@ -486,7 +445,6 @@ fun ReportSummaryScreen(
                 }
             }
 
-            // PDF + QR Guven Belgesi Satiri
             if (results.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
@@ -496,43 +454,37 @@ fun ReportSummaryScreen(
                                     val res = withContext(Dispatchers.IO) {
                                         PdfCertificateGenerator.sharePdf(context, cert, snapshot.deviceModel)
                                     }
-                                    localNotice = if (res.isSuccess) {
-                                        "PDF + QR güven belgesi hazır (${cert.verificationCode})."
-                                    } else {
-                                        "PDF paylaşım uygulaması bulunamadı."
-                                    }
+                                    localNotice = if (res.isSuccess) "PDF hazır (${cert.verificationCode})." else "Paylaşım uygulaması bulunamadı."
                                 }
                             }
                         },
                         enabled = !isPdfBusy,
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1.35f).height(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1.35f)
+                            .height(44.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text(if (isPdfBusy) "Hazırlanıyor" else "PDF + QR", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (isPdfBusy) "Hazırlanıyor" else "PDF + QR", fontSize = 12.sp)
                     }
 
-                    OutlinedButton(
-                        onClick = {
-                            buildCertificateAsync { cert ->
-                                qrPreviewCert = cert
-                            }
-                        },
+                    FilledTonalButton(
+                        onClick = { buildCertificateAsync { cert -> qrPreviewCert = cert } },
                         enabled = !isPdfBusy,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, CardBorder),
-                        modifier = Modifier.weight(1f).height(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
                         contentPadding = PaddingValues(horizontal = 6.dp)
                     ) {
-                        Icon(Icons.Default.QrCode2, contentDescription = null, tint = AccentBlue, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("QR", color = TextPrimary, fontSize = 12.sp)
+                        Text("QR", fontSize = 12.sp)
                     }
 
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = {
                             buildCertificateAsync { cert ->
                                 pendingPdfBytes = cert.pdfBytes
@@ -541,27 +493,25 @@ fun ReportSummaryScreen(
                             }
                         },
                         enabled = !isPdfBusy,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, CardBorder),
-                        modifier = Modifier.weight(1f).height(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
                         contentPadding = PaddingValues(horizontal = 6.dp)
                     ) {
-                        Icon(Icons.Default.Download, contentDescription = null, tint = AccentBlue, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("İndir", color = TextPrimary, fontSize = 12.sp)
+                        Text("İndir", fontSize = 12.sp)
                     }
 
-                    OutlinedButton(
+                    FilledTonalIconButton(
                         onClick = {
                             val ok = ReportExporter.copyToClipboard(context, reportText)
-                            localNotice = if (ok) "Rapor panoya kopyalandı." else "Panoya kopyalanamadı."
+                            localNotice = if (ok) "Kopyalandı." else "Kopyalanamadı."
                         },
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, CardBorder),
-                        modifier = Modifier.height(42.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Kopyala", tint = TextMuted, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.ContentCopy, contentDescription = "Kopyala", modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -570,28 +520,25 @@ fun ReportSummaryScreen(
                 Button(
                     onClick = onSaveOffline,
                     enabled = results.isNotEmpty() && !saved && !isSaving,
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f).height(46.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
                 ) {
                     Text(
                         when {
                             isSaving -> "Kaydediliyor"
                             saved -> "Kaydedildi"
-                            else -> "Raporu Kaydet"
-                        },
-                        color = NavyBg,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp
+                            else -> "Kaydet"
+                        }
                     )
                 }
                 OutlinedButton(
                     onClick = onOpenHistory,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.height(46.dp)
                 ) {
-                    Text("Geçmiş", color = TextPrimary, fontSize = 13.5.sp)
+                    Text("Geçmiş")
                 }
             }
         }
@@ -608,6 +555,8 @@ fun HistoryScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
     val scope = rememberCoroutineScope()
     val formatter = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
 
@@ -641,33 +590,26 @@ fun HistoryScreen(
     pendingDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            containerColor = CardBg,
-            title = { Text("Raporu Sil", color = TextPrimary, fontWeight = FontWeight.SemiBold) },
-            text = {
-                Text(
-                    "${target.inspection.deviceModel} (${target.inspection.healthScore}/100) kaydı cihazdan kalıcı olarak silinsin mi?",
-                    color = TextMuted,
-                    fontSize = 13.sp
-                )
-            },
+            title = { Text("Raporu Sil") },
+            text = { Text("${target.inspection.deviceModel} (${target.inspection.healthScore}/100) silinsin mi?") },
             confirmButton = {
                 TextButton(onClick = {
                     selectedCompareIds = selectedCompareIds.filter { it != target.inspection.id }
                     onDelete(target.inspection.id)
                     pendingDelete = null
                 }) {
-                    Text("Sil", color = AccentRed, fontWeight = FontWeight.SemiBold)
+                    Text("Sil", color = sem.fail)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) {
-                    Text("Vazgeç", color = TextPrimary)
+                    Text("Vazgeç")
                 }
             }
         )
     }
 
-    Scaffold(containerColor = NavyBg) { padding ->
+    Scaffold(containerColor = cs.background) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -677,7 +619,7 @@ fun HistoryScreen(
         ) {
             DiagnosticTopBar(
                 title = "Geçmiş",
-                subtitle = "${filtered.size} / ${inspections.size} kayıtlı rapor",
+                subtitle = "${filtered.size} / ${inspections.size} kayıt",
                 onBack = onBack,
                 trailing = {
                     if (inspections.size >= 2) {
@@ -688,23 +630,23 @@ fun HistoryScreen(
                                 onCompare(inspections[0].inspection.id, inspections[1].inspection.id)
                             }
                         }) {
-                            Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, tint = AccentBlue, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Karşılaştır", color = AccentBlue, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Karşılaştır")
                         }
                     }
                 }
             )
 
             errorMessage?.let { err ->
-                FlatCard(borderColor = AccentRed) {
-                    Text(err, color = AccentRed, fontSize = 12.sp)
+                FlatCard(borderColor = sem.fail.copy(alpha = 0.7f)) {
+                    Text(err, color = sem.fail, style = MaterialTheme.typography.bodySmall)
                 }
             }
 
             localNotice?.let { msg ->
-                FlatCard(borderColor = AccentGreen) {
-                    Text(msg, color = AccentGreen, fontSize = 12.sp)
+                FlatCard(borderColor = sem.pass.copy(alpha = 0.7f)) {
+                    Text(msg, color = sem.pass, style = MaterialTheme.typography.bodySmall)
                 }
             }
 
@@ -712,20 +654,15 @@ fun HistoryScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { if (it.length <= 60) searchQuery = it },
-                    placeholder = { Text("Model, IMEI veya not ara", color = TextMuted, fontSize = 13.sp) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextMuted, modifier = Modifier.size(18.dp)) },
+                    placeholder = { Text("Model, IMEI veya not ara") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedBorderColor = AccentBlue,
-                        unfocusedBorderColor = CardBorder
-                    ),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 OptionRow(
-                    label = "Skor Filtresi",
+                    label = "Skor",
                     options = HistoryScoreFilter.entries.map { it.name to it.label },
                     selected = filterName,
                     onSelect = { filterName = it }
@@ -735,9 +672,9 @@ fun HistoryScreen(
             if (filtered.isEmpty()) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text(
-                        if (inspections.isEmpty()) "Kayıtlı rapor bulunmuyor." else "Filtreye uyan rapor bulunamadı.",
-                        color = TextMuted,
-                        fontSize = 13.5.sp
+                        text = if (inspections.isEmpty()) "Kayıtlı rapor yok." else "Eşleşen rapor yok.",
+                        color = cs.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
                     )
                 }
             } else {
@@ -752,12 +689,12 @@ fun HistoryScreen(
                         val isSelectedForCompare = compareIdx >= 0
                         val valEst = remember(item) { DeviceValuationEngine.evaluateSaved(item) }
                         val scoreCol = when {
-                            ins.healthScore >= 80 -> AccentGreen
-                            ins.healthScore >= 55 -> AccentAmber
-                            else -> AccentRed
+                            ins.healthScore >= 80 -> sem.pass
+                            ins.healthScore >= 55 -> sem.warn
+                            else -> sem.fail
                         }
 
-                        FlatCard(borderColor = if (isSelectedForCompare) AccentBlue else CardBorder) {
+                        FlatCard(borderColor = if (isSelectedForCompare) cs.primary else null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -768,14 +705,9 @@ fun HistoryScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
+                                        Text(ins.deviceModel, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
                                         Text(
-                                            ins.deviceModel,
-                                            color = TextPrimary,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            "${ins.healthScore}/100",
+                                            text = "${ins.healthScore}/100",
                                             color = scoreCol,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
@@ -783,20 +715,20 @@ fun HistoryScreen(
                                         )
                                     }
                                     Text(
-                                        "${formatter.format(Date(ins.createdAtEpochMs))}, ${item.results.size} test, Pil ${ins.batteryTempStartC} -> ${ins.batteryTempEndC} C",
-                                        color = TextMuted,
-                                        fontSize = 11.5.sp
+                                        "${formatter.format(Date(ins.createdAtEpochMs))} · ${item.results.size} test · Pil ${ins.batteryTempStartC} -> ${ins.batteryTempEndC} C",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant
                                     )
                                     Text(
-                                        "Değer: ${DeviceValuationEngine.formatRangeCompact(valEst.estimatedMinTry, valEst.estimatedMaxTry)}",
-                                        color = AccentGreen,
-                                        fontSize = 11.sp,
+                                        DeviceValuationEngine.formatRangeCompact(valEst.estimatedMinTry, valEst.estimatedMaxTry),
+                                        color = sem.pass,
+                                        fontSize = 11.5.sp,
                                         fontFamily = FontFamily.Monospace,
                                         maxLines = 1
                                     )
-                                    Text("IMEI: ${ins.imeiStatus}", color = AccentBlue, fontSize = 11.sp)
+                                    Text("IMEI: ${ins.imeiStatus}", color = cs.primary, style = MaterialTheme.typography.labelSmall)
                                     if (ins.notes.isNotBlank()) {
-                                        Text("Not: ${ins.notes}", color = TextPrimary.copy(alpha = 0.85f), fontSize = 11.5.sp)
+                                        Text(ins.notes, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
@@ -814,11 +746,7 @@ fun HistoryScreen(
                                                         val shared = withContext(Dispatchers.IO) {
                                                             PdfCertificateGenerator.sharePdf(context, cert, ins.deviceModel)
                                                         }
-                                                        localNotice = if (shared.isSuccess) {
-                                                            "PDF + QR paylaşıldı (${cert.verificationCode})."
-                                                        } else {
-                                                            "Paylaşım uygulaması bulunamadı."
-                                                        }
+                                                        localNotice = if (shared.isSuccess) "PDF paylaşıldı (${cert.verificationCode})." else "Paylaşım uygulaması bulunamadı."
                                                     }.onFailure {
                                                         localNotice = "PDF oluşturulamadı."
                                                     }
@@ -826,22 +754,22 @@ fun HistoryScreen(
                                             },
                                             modifier = Modifier.size(34.dp)
                                         ) {
-                                            Icon(Icons.Default.PictureAsPdf, contentDescription = "PDF Paylaş", tint = AccentBlue, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.PictureAsPdf, contentDescription = "PDF Paylaş", tint = cs.primary, modifier = Modifier.size(18.dp))
                                         }
                                         IconButton(
                                             onClick = {
                                                 val text = ReportExporter.formatSavedReportText(item)
-                                                ReportExporter.shareText(context, text, "CihazEksper Raporu - ${ins.deviceModel}")
+                                                ReportExporter.shareText(context, text, "CihazEksper - ${ins.deviceModel}")
                                             },
                                             modifier = Modifier.size(34.dp)
                                         ) {
-                                            Icon(Icons.Default.Share, contentDescription = "Metin Paylaş", tint = TextMuted, modifier = Modifier.size(17.dp))
+                                            Icon(Icons.Default.Share, contentDescription = "Metin Paylaş", tint = cs.onSurfaceVariant, modifier = Modifier.size(17.dp))
                                         }
                                         IconButton(
                                             onClick = { pendingDelete = item },
                                             modifier = Modifier.size(34.dp)
                                         ) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Sil", tint = AccentRed, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.Delete, contentDescription = "Sil", tint = sem.fail, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                     if (inspections.size >= 2) {
@@ -853,9 +781,9 @@ fun HistoryScreen(
                                                     else -> selectedCompareIds + ins.id
                                                 }
                                             },
-                                            color = if (isSelectedForCompare) AccentBlue else SurfaceElevated,
-                                            shape = RoundedCornerShape(6.dp),
-                                            border = BorderStroke(1.dp, if (isSelectedForCompare) AccentBlue else CardBorder)
+                                            color = if (isSelectedForCompare) cs.primaryContainer else cs.surfaceContainerHigh,
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, if (isSelectedForCompare) cs.primary else cs.outlineVariant.copy(alpha = 0.6f))
                                         ) {
                                             Text(
                                                 text = when (compareIdx) {
@@ -863,8 +791,8 @@ fun HistoryScreen(
                                                     1 -> "Cihaz B"
                                                     else -> "Kıyasla"
                                                 },
-                                                color = if (isSelectedForCompare) Color.White else TextMuted,
-                                                fontSize = 10.5.sp,
+                                                color = if (isSelectedForCompare) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                                fontSize = 11.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                             )
@@ -873,7 +801,7 @@ fun HistoryScreen(
                                 }
                             }
                             if (item.results.isNotEmpty()) {
-                                HorizontalDivider(color = CardBorder)
+                                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
                                 val visibleRows = if (isExpanded) item.results else item.results.take(4)
                                 visibleRows.forEach { r ->
                                     Row(
@@ -882,9 +810,9 @@ fun HistoryScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(r.testName, color = TextMuted, fontSize = 11.5.sp)
+                                            Text(r.testName, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                                             if (isExpanded) {
-                                                Text(r.measuredValue, color = TextMuted.copy(alpha = 0.75f), fontSize = 10.5.sp)
+                                                Text(r.measuredValue, color = cs.onSurfaceVariant.copy(alpha = 0.8f), fontSize = 10.5.sp)
                                             }
                                         }
                                         Spacer(Modifier.width(8.dp))
@@ -902,15 +830,10 @@ fun HistoryScreen(
                                         Icon(
                                             if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                             contentDescription = null,
-                                            tint = AccentBlue,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            if (isExpanded) "Daralt" else "Tümünü göster (${item.results.size})",
-                                            color = AccentBlue,
-                                            fontSize = 11.5.sp
-                                        )
+                                        Text(if (isExpanded) "Daralt" else "Tümü (${item.results.size})")
                                     }
                                 }
                             }
@@ -927,18 +850,14 @@ fun HistoryScreen(
                         }
                     },
                     enabled = selectedCompareIds.size == 2,
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(
-                        if (selectedCompareIds.size == 2) "Seçilen 2 Raporu Karşılaştır" else "Karşılaştırmak için 1 rapor daha seçin",
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.5.sp
-                    )
+                    Text(if (selectedCompareIds.size == 2) "Seçilenleri Karşılaştır" else "1 rapor daha seçin")
                 }
             }
         }

@@ -16,7 +16,6 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,15 +27,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
 import com.cihazeksper.app.ui.components.*
-import com.cihazeksper.app.ui.theme.*
+import com.cihazeksper.app.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.*
 import java.util.Locale
 import kotlin.math.PI
@@ -84,6 +81,8 @@ fun AudioVibrationTestScreen(
     onNextInFlow: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
     val scope = rememberCoroutineScope()
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
@@ -92,30 +91,46 @@ fun AudioVibrationTestScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var pendingPermAction by rememberSaveable { mutableStateOf("MIC") }
 
-    // Ayarlanabilir sure ve frekanslar
     var micDurationSec by rememberSaveable { mutableIntStateOf(8) }
     var speakerFreqHz by rememberSaveable { mutableIntStateOf(1000) }
     var vibrationMs by rememberSaveable { mutableLongStateOf(500L) }
 
-    var micStatus by remember { mutableStateOf(TestStatus.PENDING) }
-    var micInfo by remember { mutableStateOf("Mikrofona konuşun veya ses çıkarın") }
+    var micStatusName by rememberSaveable { mutableStateOf(TestStatus.PENDING.name) }
+    var micInfo by rememberSaveable { mutableStateOf("") }
     var micLevel by remember { mutableFloatStateOf(0f) }
     var isMicRunning by remember { mutableStateOf(false) }
 
-    var speakerStatus by remember { mutableStateOf(TestStatus.PENDING) }
-    var speakerInfo by remember { mutableStateOf("Test tonu çalınır ve mikrofondan doğrulanır") }
+    var speakerStatusName by rememberSaveable { mutableStateOf(TestStatus.PENDING.name) }
+    var speakerInfo by rememberSaveable { mutableStateOf("") }
     var isSpeakerRunning by remember { mutableStateOf(false) }
 
     var audioRoute by remember { mutableStateOf(readAudioRoutes(audioManager)) }
-    var headsetStatus by rememberSaveable { mutableStateOf(TestStatus.PENDING.name) }
+    var headsetStatusName by rememberSaveable { mutableStateOf(TestStatus.PENDING.name) }
     var headsetRecorded by rememberSaveable { mutableStateOf(false) }
 
-    var vibrationStatus by remember { mutableStateOf(TestStatus.PENDING) }
-    var vibrationInfo by remember { mutableStateOf("Cihazı sabit tutup testi başlatın") }
+    var vibrationStatusName by rememberSaveable { mutableStateOf(TestStatus.PENDING.name) }
+    var vibrationInfo by rememberSaveable { mutableStateOf("") }
     var isVibrationRunning by remember { mutableStateOf(false) }
 
     var activeJob by remember { mutableStateOf<Job?>(null) }
+
+    val micStatus = TestStatus.valueOf(micStatusName)
+    val speakerStatus = TestStatus.valueOf(speakerStatusName)
+    val hsStatus = TestStatus.valueOf(headsetStatusName)
+    val vibrationStatus = TestStatus.valueOf(vibrationStatusName)
+
+    val hasVibrator = remember(context) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator.hasVibrator()
+            } else {
+                @Suppress("DEPRECATION")
+                (context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator).hasVibrator()
+            }
+        }.getOrDefault(false)
+    }
 
     fun cancelActive() {
         activeJob?.cancel()
@@ -125,14 +140,13 @@ fun AudioVibrationTestScreen(
         isVibrationRunning = false
     }
 
-    // Kablolu kulaklik / 3.5 mm jack / USB-C canli izleme
     DisposableEffect(audioManager) {
         fun updateRoutes() {
             val route = readAudioRoutes(audioManager)
             audioRoute = route
             if (route.wiredDetected && !headsetRecorded) {
                 headsetRecorded = true
-                headsetStatus = TestStatus.PASS.name
+                headsetStatusName = TestStatus.PASS.name
                 onResultRecorded(
                     TestResult(
                         category = TestCategory.AUDIO,
@@ -159,7 +173,7 @@ fun AudioVibrationTestScreen(
         if (!hasMicPermission) return
         cancelActive()
         isMicRunning = true
-        micStatus = TestStatus.PENDING
+        micStatusName = TestStatus.PENDING.name
         micLevel = 0f
         micInfo = "Dinleniyor ($micDurationSec sn)"
 
@@ -171,17 +185,17 @@ fun AudioVibrationTestScreen(
             }
             isMicRunning = false
             if (result.error != null) {
-                micStatus = TestStatus.FAIL
+                micStatusName = TestStatus.FAIL.name
                 micInfo = result.error
                 onResultRecorded(TestResult(category = TestCategory.AUDIO, testName = "Mikrofon", status = TestStatus.FAIL, measuredValue = result.error))
             } else if (result.passed) {
-                micStatus = TestStatus.PASS
-                micInfo = "Ses algılandı (Tepe RMS: ${result.peakRms.toInt()})"
+                micStatusName = TestStatus.PASS.name
+                micInfo = "Tepe RMS ${result.peakRms.toInt()}"
                 onResultRecorded(TestResult(category = TestCategory.AUDIO, testName = "Mikrofon", status = TestStatus.PASS, measuredValue = "RMS ${result.peakRms.toInt()}"))
             } else {
-                micStatus = TestStatus.FAIL
-                micInfo = "Yeterli ses algılanmadı (Tepe RMS: ${result.peakRms.toInt()})"
-                onResultRecorded(TestResult(category = TestCategory.AUDIO, testName = "Mikrofon", status = TestStatus.FAIL, measuredValue = "Eşik altı (RMS ${result.peakRms.toInt()})"))
+                micStatusName = TestStatus.FAIL.name
+                micInfo = "Ses algılanmadı (RMS ${result.peakRms.toInt()})"
+                onResultRecorded(TestResult(category = TestCategory.AUDIO, testName = "Mikrofon", status = TestStatus.FAIL, measuredValue = "Eşik altı, RMS ${result.peakRms.toInt()}"))
             }
         }
     }
@@ -189,7 +203,7 @@ fun AudioVibrationTestScreen(
     fun startSpeakerTest() {
         cancelActive()
         isSpeakerRunning = true
-        speakerStatus = TestStatus.PENDING
+        speakerStatusName = TestStatus.PENDING.name
 
         val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
         val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
@@ -197,15 +211,15 @@ fun AudioVibrationTestScreen(
             runCatching { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (maxVol * 0.6f).toInt().coerceAtLeast(1), 0) }
         }
 
-        speakerInfo = "Ortam ölçülüyor, $speakerFreqHz Hz ton çalınacak"
+        speakerInfo = "$speakerFreqHz Hz ton çalınıyor"
         activeJob = scope.launch {
             val res = withContext(Dispatchers.IO) {
                 runSpeakerLoopbackTest(hasMicPermission, speakerFreqHz.toDouble())
             }
             isSpeakerRunning = false
             if (res.passed) {
-                speakerStatus = TestStatus.PASS
-                speakerInfo = "Taban ${res.baselineRms.toInt()} RMS, Ton ${res.toneRms.toInt()} RMS"
+                speakerStatusName = TestStatus.PASS.name
+                speakerInfo = "Taban ${res.baselineRms.toInt()} RMS · Ton ${res.toneRms.toInt()} RMS"
                 onResultRecorded(
                     TestResult(
                         category = TestCategory.AUDIO,
@@ -215,7 +229,7 @@ fun AudioVibrationTestScreen(
                     )
                 )
             } else {
-                speakerStatus = TestStatus.FAIL
+                speakerStatusName = TestStatus.FAIL.name
                 speakerInfo = res.note
                 onResultRecorded(
                     TestResult(
@@ -230,36 +244,52 @@ fun AudioVibrationTestScreen(
     }
 
     fun startVibrationTest() {
+        if (!hasVibrator) return
         cancelActive()
         isVibrationRunning = true
-        vibrationStatus = TestStatus.PENDING
-        vibrationInfo = "Titreşim ölçülüyor (${vibrationMs} ms)"
+        vibrationStatusName = TestStatus.PENDING.name
+        vibrationInfo = "Ölçülüyor ($vibrationMs ms)"
 
         activeJob = scope.launch {
             val res = runAccelerometerVerifiedVibration(context, vibrationMs)
             isVibrationRunning = false
-            if (res.passed) {
-                vibrationStatus = TestStatus.PASS
-                vibrationInfo = String.format(Locale.US, "İvme tepkisi: %.2f m/s²", res.vibPeakDelta)
-                onResultRecorded(
-                    TestResult(
-                        category = TestCategory.AUDIO,
-                        testName = "Titreşim Motoru",
-                        status = TestStatus.PASS,
-                        measuredValue = String.format(Locale.US, "%.2f m/s² (%d ms)", res.vibPeakDelta, vibrationMs)
+            when {
+                !res.hasAccelerometer -> {
+                    vibrationStatusName = TestStatus.WARN.name
+                    vibrationInfo = "İvmeölçer yok, titreşim doğrulanamadı"
+                    onResultRecorded(
+                        TestResult(
+                            category = TestCategory.AUDIO,
+                            testName = "Titreşim Motoru",
+                            status = TestStatus.WARN,
+                            measuredValue = "İvmeölçer yok"
+                        )
                     )
-                )
-            } else {
-                vibrationStatus = TestStatus.FAIL
-                vibrationInfo = String.format(Locale.US, "Titreşim algılanmadı (%.2f m/s²)", res.vibPeakDelta)
-                onResultRecorded(
-                    TestResult(
-                        category = TestCategory.AUDIO,
-                        testName = "Titreşim Motoru",
-                        status = TestStatus.FAIL,
-                        measuredValue = String.format(Locale.US, "Algılanamadı (%.2f m/s²)", res.vibPeakDelta)
+                }
+                res.passed -> {
+                    vibrationStatusName = TestStatus.PASS.name
+                    vibrationInfo = String.format(Locale.US, "Tepki %.2f m/s²", res.vibPeakDelta)
+                    onResultRecorded(
+                        TestResult(
+                            category = TestCategory.AUDIO,
+                            testName = "Titreşim Motoru",
+                            status = TestStatus.PASS,
+                            measuredValue = String.format(Locale.US, "%.2f m/s², %d ms", res.vibPeakDelta, vibrationMs)
+                        )
                     )
-                )
+                }
+                else -> {
+                    vibrationStatusName = TestStatus.FAIL.name
+                    vibrationInfo = String.format(Locale.US, "Algılanmadı (%.2f m/s²)", res.vibPeakDelta)
+                    onResultRecorded(
+                        TestResult(
+                            category = TestCategory.AUDIO,
+                            testName = "Titreşim Motoru",
+                            status = TestStatus.FAIL,
+                            measuredValue = String.format(Locale.US, "Algılanamadı, %.2f m/s²", res.vibPeakDelta)
+                        )
+                    )
+                }
             }
         }
     }
@@ -269,17 +299,21 @@ fun AudioVibrationTestScreen(
     ) { granted ->
         hasMicPermission = granted
         if (granted) {
-            startMicTest()
+            if (pendingPermAction == "SPEAKER") startSpeakerTest() else startMicTest()
         } else {
-            micStatus = TestStatus.WARN
-            micInfo = "Mikrofon izni reddedildi"
-            onResultRecorded(TestResult(category = TestCategory.AUDIO, testName = "Mikrofon", status = TestStatus.WARN, measuredValue = "İzin reddedildi"))
+            if (pendingPermAction == "SPEAKER") {
+                speakerStatusName = TestStatus.WARN.name
+                speakerInfo = "Mikrofon izni reddedildi"
+                onResultRecorded(TestResult(category = TestCategory.AUDIO, testName = "Hoparlör", status = TestStatus.WARN, measuredValue = "Mikrofon izni reddedildi"))
+            } else {
+                micStatusName = TestStatus.WARN.name
+                micInfo = "Mikrofon izni reddedildi"
+                onResultRecorded(TestResult(category = TestCategory.AUDIO, testName = "Mikrofon", status = TestStatus.WARN, measuredValue = "İzin reddedildi"))
+            }
         }
     }
 
-    val hsSt = TestStatus.valueOf(headsetStatus)
-
-    Scaffold(containerColor = NavyBg) { padding ->
+    Scaffold(containerColor = cs.background) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -290,22 +324,21 @@ fun AudioVibrationTestScreen(
         ) {
             DiagnosticTopBar(
                 title = "Ses ve Titreşim",
-                subtitle = "Mikrofon, hoparlör, kablolu kulaklık ve titreşim motoru",
                 onBack = { cancelActive(); onBack() }
             )
 
             // 1) Mikrofon
-            FlatCard(borderColor = if (micStatus != TestStatus.PENDING) statusColorClean(micStatus) else CardBorder) {
+            FlatCard(borderColor = if (micStatus != TestStatus.PENDING) statusColorClean(micStatus) else null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Mikrofon", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Mikrofon", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                     StatusTag(micStatus.label, statusColorClean(micStatus))
                 }
                 OptionRow(
-                    label = "Dinleme Süresi",
+                    label = "Süre",
                     options = listOf(5 to "5 sn", 8 to "8 sn", 15 to "15 sn"),
                     selected = micDurationSec,
                     enabled = !isMicRunning,
@@ -313,134 +346,138 @@ fun AudioVibrationTestScreen(
                 )
                 LinearProgressIndicator(
                     progress = { micLevel },
-                    color = if (micStatus == TestStatus.PASS || micLevel > 0.2f) AccentGreen else AccentBlue,
-                    trackColor = CardBorder,
-                    modifier = Modifier.fillMaxWidth().height(6.dp)
+                    color = if (micStatus == TestStatus.PASS || micLevel > 0.2f) sem.pass else cs.primary,
+                    trackColor = cs.surfaceContainerHighest,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
                 )
-                Text(micInfo, color = if (micStatus == TestStatus.PASS) AccentGreen else TextMuted, fontSize = 12.sp)
+                if (micInfo.isNotBlank()) {
+                    Text(micInfo, color = if (micStatus == TestStatus.PASS) sem.pass else cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
                 Button(
                     onClick = {
                         if (isMicRunning) cancelActive()
-                        else if (!hasMicPermission) micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        else startMicTest()
+                        else if (!hasMicPermission) {
+                            pendingPermAction = "MIC"
+                            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        } else startMicTest()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = if (isMicRunning) AccentRed else AccentBlue),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                    colors = if (isMicRunning) {
+                        ButtonDefaults.buttonColors(containerColor = sem.fail, contentColor = Color.White)
+                    } else ButtonDefaults.buttonColors(),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
                 ) {
-                    Text(
-                        if (isMicRunning) "Durdur" else "Mikrofonu Test Et",
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp
-                    )
+                    Text(if (isMicRunning) "Durdur" else "Mikrofonu Test Et")
                 }
             }
 
             // 2) Hoparlor
-            FlatCard(borderColor = if (speakerStatus != TestStatus.PENDING) statusColorClean(speakerStatus) else CardBorder) {
+            FlatCard(borderColor = if (speakerStatus != TestStatus.PENDING) statusColorClean(speakerStatus) else null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Hoparlör", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Hoparlör", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                     StatusTag(speakerStatus.label, statusColorClean(speakerStatus))
                 }
                 OptionRow(
-                    label = "Ton Frekansı",
+                    label = "Frekans",
                     options = listOf(440 to "440 Hz", 1000 to "1000 Hz", 2000 to "2000 Hz"),
                     selected = speakerFreqHz,
                     enabled = !isSpeakerRunning,
                     onSelect = { speakerFreqHz = it }
                 )
-                Text(speakerInfo, color = if (speakerStatus == TestStatus.PASS) AccentGreen else TextMuted, fontSize = 12.sp)
+                if (speakerInfo.isNotBlank()) {
+                    Text(speakerInfo, color = if (speakerStatus == TestStatus.PASS) sem.pass else cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
                 Button(
                     onClick = {
-                        if (!hasMicPermission) micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        else if (!isSpeakerRunning) startSpeakerTest()
+                        if (!hasMicPermission) {
+                            pendingPermAction = "SPEAKER"
+                            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        } else if (!isSpeakerRunning) startSpeakerTest()
                     },
                     enabled = !isSpeakerRunning,
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
                 ) {
-                    Text(
-                        if (isSpeakerRunning) "Ölçülüyor" else "Hoparlörü Test Et",
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp
-                    )
+                    Text(if (isSpeakerRunning) "Ölçülüyor" else "Hoparlörü Test Et")
                 }
             }
 
-            // 3) Kablolu Kulaklik / Jack / USB-C
-            FlatCard(borderColor = if (hsSt != TestStatus.PENDING) statusColorClean(hsSt) else CardBorder) {
+            // 3) Kablolu Kulaklik
+            FlatCard(borderColor = if (hsStatus != TestStatus.PENDING) statusColorClean(hsStatus) else null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Kablolu Kulaklık / Jack / USB-C", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    StatusTag(hsSt.label, statusColorClean(hsSt))
+                    Text("Kablolu Kulaklık / USB-C", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                    StatusTag(hsStatus.label, statusColorClean(hsStatus))
                 }
                 KeyValueRow(
                     "Kablolu Çıkış",
                     audioRoute.wiredLabel,
-                    if (audioRoute.wiredDetected) AccentGreen else TextMuted
+                    if (audioRoute.wiredDetected) sem.pass else cs.onSurfaceVariant
                 )
                 KeyValueRow(
                     "Bluetooth Ses",
                     if (audioRoute.bluetoothConnected) "Bağlı" else "Bağlı değil",
-                    if (audioRoute.bluetoothConnected) AccentBlue else TextMuted
+                    if (audioRoute.bluetoothConnected) cs.primary else cs.onSurfaceVariant
                 )
-                if (!audioRoute.wiredDetected) {
-                    Text("3.5 mm veya USB-C kulaklık taktığınızda giriş otomatik algılanır.", color = TextMuted, fontSize = 12.sp)
-                }
             }
 
             // 4) Titresim Motoru
-            FlatCard(borderColor = if (vibrationStatus != TestStatus.PENDING) statusColorClean(vibrationStatus) else CardBorder) {
+            FlatCard(borderColor = if (vibrationStatus != TestStatus.PENDING) statusColorClean(vibrationStatus) else null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Titreşim Motoru", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    StatusTag(vibrationStatus.label, statusColorClean(vibrationStatus))
+                    Text("Titreşim Motoru", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                    StatusTag(
+                        label = if (!hasVibrator) "Yok" else vibrationStatus.label,
+                        color = if (!hasVibrator) cs.onSurfaceVariant else statusColorClean(vibrationStatus)
+                    )
                 }
                 OptionRow(
-                    label = "Titreşim Süresi",
+                    label = "Süre",
                     options = listOf(300L to "300 ms", 500L to "500 ms", 1000L to "1 sn"),
                     selected = vibrationMs,
-                    enabled = !isVibrationRunning,
+                    enabled = hasVibrator && !isVibrationRunning,
                     onSelect = { vibrationMs = it }
                 )
-                Text(vibrationInfo, color = if (vibrationStatus == TestStatus.PASS) AccentGreen else TextMuted, fontSize = 12.sp)
+                if (vibrationInfo.isNotBlank()) {
+                    Text(vibrationInfo, color = if (vibrationStatus == TestStatus.PASS) sem.pass else cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
                 Button(
                     onClick = { if (!isVibrationRunning) startVibrationTest() },
-                    enabled = !isVibrationRunning,
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                    enabled = hasVibrator && !isVibrationRunning,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
                 ) {
-                    Text(
-                        if (isVibrationRunning) "Ölçülüyor" else "Titreşimi Test Et",
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp
-                    )
+                    Text(if (!hasVibrator) "Titreşim Donanımı Yok" else if (isVibrationRunning) "Ölçülüyor" else "Titreşimi Test Et")
                 }
             }
 
             if (onNextInFlow != null) {
                 OutlinedButton(
                     onClick = { cancelActive(); onNextInFlow() },
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, CardBorder),
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
                 ) {
-                    Text("Sonraki Test: Sensörler", color = TextPrimary, fontSize = 13.sp)
+                    Text("Sonraki: Sensörler")
                 }
             }
         }
@@ -449,7 +486,7 @@ fun AudioVibrationTestScreen(
 
 private data class MicResult(val passed: Boolean, val peakRms: Double, val error: String? = null)
 private data class LoopbackResult(val passed: Boolean, val baselineRms: Double, val toneRms: Double, val note: String)
-private data class VibCheckResult(val passed: Boolean, val baseDelta: Float, val vibPeakDelta: Float)
+private data class VibCheckResult(val hasAccelerometer: Boolean, val passed: Boolean, val baseDelta: Float, val vibPeakDelta: Float)
 
 private fun computeRms(buf: ShortArray, count: Int): Double {
     if (count <= 0) return 0.0
@@ -515,7 +552,7 @@ private suspend fun runMicCapture(
 
 private suspend fun runSpeakerLoopbackTest(hasMicPerm: Boolean, baseFreqHz: Double): LoopbackResult {
     if (!hasMicPerm) {
-        return LoopbackResult(false, 0.0, 0.0, "Hoparlör ölçümü için mikrofon izni gerekli")
+        return LoopbackResult(false, 0.0, 0.0, "Mikrofon izni gerekli")
     }
     val sampleRate = 44100
     val minBuf = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -596,7 +633,7 @@ private suspend fun runSpeakerLoopbackTest(hasMicPerm: Boolean, baseFreqHz: Doub
             passed = passed,
             baselineRms = baseline,
             toneRms = tonePeak,
-            note = if (passed) "Geçti" else "Ton algılanmadı (Taban ${baseline.toInt()}, Ton ${tonePeak.toInt()}). Medya sesini kontrol edin."
+            note = if (passed) "Geçti" else "Ton algılanmadı (Taban ${baseline.toInt()}, Ton ${tonePeak.toInt()})"
         )
     } catch (e: Exception) {
         LoopbackResult(false, 0.0, 0.0, e.message ?: "Hoparlör hatası")
@@ -651,6 +688,7 @@ private suspend fun runAccelerometerVerifiedVibration(context: Context, duration
         if (acc != null) sm.unregisterListener(listener)
     }
 
+    if (acc == null) return VibCheckResult(hasAccelerometer = false, passed = false, baseDelta = 0f, vibPeakDelta = 0f)
     val passed = vibMax >= 0.30f || (baseMax > 0f && vibMax > baseMax * 1.5f)
-    return VibCheckResult(passed, baseMax, vibMax)
+    return VibCheckResult(hasAccelerometer = true, passed = passed, baseDelta = baseMax, vibPeakDelta = vibMax)
 }

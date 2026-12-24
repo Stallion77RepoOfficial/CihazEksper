@@ -203,7 +203,6 @@ object DeviceInfoProvider {
             storageFreeGb = freeGb,
             storageTotalGb = totalGb,
             refreshRateHz = hz,
-            isOfflineReady = true,
             hasInternet = hasNet,
             networkLabel = netLabel,
             capabilities = caps

@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cihazeksper.app.data.model.DeviceSnapshot
 import com.cihazeksper.app.ui.components.*
-import com.cihazeksper.app.ui.theme.*
+import com.cihazeksper.app.ui.theme.LocalSemanticColors
 
 @Composable
 fun HardwareInventoryScreen(
@@ -22,6 +22,8 @@ fun HardwareInventoryScreen(
     onRefresh: () -> Unit,
     onBack: () -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
     val grouped = remember(snapshot.capabilities) {
         snapshot.capabilities.groupBy { it.group }
     }
@@ -30,7 +32,7 @@ fun HardwareInventoryScreen(
     }
     val primaryAbi = remember { Build.SUPPORTED_ABIS.firstOrNull() ?: "-" }
 
-    Scaffold(containerColor = NavyBg) { padding ->
+    Scaffold(containerColor = cs.background) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -40,11 +42,11 @@ fun HardwareInventoryScreen(
         ) {
             DiagnosticTopBar(
                 title = "Donanım Envanteri",
-                subtitle = "$supportedCount / ${snapshot.capabilities.size} bileşen algılandı",
+                subtitle = "$supportedCount / ${snapshot.capabilities.size} bileşen",
                 onBack = onBack,
                 trailing = {
                     TextButton(onClick = onRefresh) {
-                        Text("Yenile", color = AccentBlue, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("Yenile")
                     }
                 }
             )
@@ -55,12 +57,12 @@ fun HardwareInventoryScreen(
             ) {
                 item {
                     FlatCard {
-                        SectionLabel("Sistem Özeti")
+                        SectionLabel("Sistem")
                         KeyValueRow("Model", snapshot.deviceModel)
                         KeyValueRow("İşletim Sistemi", snapshot.androidVersion)
                         KeyValueRow("Donanım / Kart", "${Build.HARDWARE} / ${Build.BOARD}", mono = true)
-                        KeyValueRow("Mimari (ABI)", primaryAbi, mono = true)
-                        KeyValueRow("Bellek (RAM)", snapshot.totalRamGb, mono = true)
+                        KeyValueRow("Mimari", primaryAbi, mono = true)
+                        KeyValueRow("RAM", snapshot.totalRamGb, mono = true)
                         KeyValueRow("Depolama", "${snapshot.storageFreeGb} boş / ${snapshot.storageTotalGb}", mono = true)
                         KeyValueRow("İşlemci", "${snapshot.cpuCores} çekirdek", mono = true)
                         KeyValueRow("Ekran", "${snapshot.refreshRateHz} Hz", mono = true)
@@ -73,20 +75,22 @@ fun HardwareInventoryScreen(
                             SectionLabel(groupName)
                             items.forEachIndexed { idx, cap ->
                                 if (idx > 0) {
-                                    HorizontalDivider(color = CardBorder.copy(alpha = 0.6f))
+                                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.55f))
                                 }
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(cap.name, color = TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                                        Text(cap.detail, color = TextMuted, fontSize = 11.5.sp)
+                                        Text(cap.name, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
+                                        Text(cap.detail, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                                     }
                                     Text(
                                         text = if (cap.supported) "Var" else "Yok",
-                                        color = if (cap.supported) AccentGreen else TextMuted,
+                                        color = if (cap.supported) sem.pass else cs.onSurfaceVariant,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFamily = FontFamily.Monospace

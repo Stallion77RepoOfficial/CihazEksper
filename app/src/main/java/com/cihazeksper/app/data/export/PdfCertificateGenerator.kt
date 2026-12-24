@@ -233,10 +233,10 @@ object PdfCertificateGenerator {
         val doc = PdfDocument()
         val dateStr = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(input.createdAtMs))
 
-        val darkBg = Paint().apply { color = Color.parseColor("#0B0E14") }
-        val cardFill = Paint().apply { color = Color.parseColor("#F8FAFC") }
+        val darkBg = Paint().apply { color = Color.parseColor("#141B19") }
+        val cardFill = Paint().apply { color = Color.parseColor("#F5F7F6") }
         val borderPaint = Paint().apply {
-            color = Color.parseColor("#CBD5E1")
+            color = Color.parseColor("#CBD5D1")
             style = Paint.Style.STROKE
             strokeWidth = 1f
         }
@@ -354,7 +354,7 @@ object PdfCertificateGenerator {
             c.drawText(trimText(contactLine, 52), textLeft, infoY, subHeaderPaint)
             infoY += 15f
         }
-        subHeaderPaint.color = Color.parseColor("#60A5FA")
+        subHeaderPaint.color = Color.parseColor("#72D5BE")
         c.drawText("Sertifika Kimliği: $code", textLeft, infoY, subHeaderPaint)
         subHeaderPaint.color = Color.parseColor("#CBD5E1")
         infoY += 15f
@@ -505,7 +505,7 @@ object PdfCertificateGenerator {
             }
             if (perfStarted) {
                 val perfLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.parseColor("#2563EB")
+                    color = Color.parseColor("#0E6B58")
                     style = Paint.Style.STROKE
                     strokeWidth = 1.8f
                 }
@@ -564,7 +564,7 @@ object PdfCertificateGenerator {
             c.drawText(
                 String.format(
                     Locale.US,
-                    "Mavi: %s   |   Turuncu: Sıcaklık (Tepe %.1f C)   |   %s (Tepe kısma %%%.0f)",
+                    "Yeşil: %s   |   Turuncu: Sıcaklık (Tepe %.1f C)   |   %s (Tepe kısma %%%.0f)",
                     if (useFps) "FPS" else "CPU",
                     st.peakTempC,
                     onsetSummary,

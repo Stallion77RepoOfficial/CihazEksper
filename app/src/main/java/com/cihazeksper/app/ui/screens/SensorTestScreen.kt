@@ -16,15 +16,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
 import com.cihazeksper.app.ui.components.*
-import com.cihazeksper.app.ui.theme.*
-import kotlinx.coroutines.delay
+import com.cihazeksper.app.ui.theme.LocalSemanticColors
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -41,7 +39,7 @@ private data class LiveSensorReading(
     val hardwareName: String?,
     val maxRange: Float,
     val available: Boolean,
-    val formattedValue: String = "Veri bekleniyor",
+    val formattedValue: String = "-",
     val firstValues: List<Float>? = null,
     val minVal: Float = Float.MAX_VALUE,
     val maxVal: Float = -Float.MAX_VALUE,
@@ -56,21 +54,23 @@ fun SensorTestScreen(
     onNextInFlow: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
+
     val specs = remember {
         listOf(
             SensorSpec(Sensor.TYPE_ACCELEROMETER, "İvmeölçer", "m/s²", "Cihazı eğin veya sallayın"),
-            SensorSpec(Sensor.TYPE_GYROSCOPE, "Jiroskop", "rad/s", "Cihazı sağa ve sola döndürün"),
+            SensorSpec(Sensor.TYPE_GYROSCOPE, "Jiroskop", "rad/s", "Cihazı döndürün"),
             SensorSpec(Sensor.TYPE_MAGNETIC_FIELD, "Manyetometre", "µT", "Cihazın yönünü çevirin"),
-            SensorSpec(Sensor.TYPE_PROXIMITY, "Yakınlık Sensörü", "cm", "Elinizi ekranın üst kısmına yaklaştırın"),
-            SensorSpec(Sensor.TYPE_LIGHT, "Ortam Işığı", "lx", "Üst sensörü elinizle kapatıp açın"),
-            SensorSpec(Sensor.TYPE_PRESSURE, "Barometre", "hPa", "Atmosfer basıncı okunuyor"),
+            SensorSpec(Sensor.TYPE_PROXIMITY, "Yakınlık Sensörü", "cm", "Elinizi üst kısma yaklaştırın"),
+            SensorSpec(Sensor.TYPE_LIGHT, "Ortam Işığı", "lx", "Üst sensörü kapatıp açın"),
+            SensorSpec(Sensor.TYPE_PRESSURE, "Barometre", "hPa", "Basınç okunuyor"),
             SensorSpec(Sensor.TYPE_ROTATION_VECTOR, "Dönüş Vektörü", "", "Cihazın açısını değiştirin"),
-            SensorSpec(Sensor.TYPE_STEP_COUNTER, "Adım Sayar", "adım", "Sensör verisi okunuyor")
+            SensorSpec(Sensor.TYPE_STEP_COUNTER, "Adım Sayar", "adım", "Birkaç adım atın")
         )
     }
 
     val sensorManager = remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
-    val totalDeviceSensors = remember { sensorManager.getSensorList(Sensor.TYPE_ALL).size }
 
     fun findAllSensorsForType(type: Int): List<Sensor> {
         val list = linkedSetOf<Sensor>()
@@ -95,7 +95,8 @@ fun SensorTestScreen(
         }
     }
 
-    var allFinishedSent by remember { mutableStateOf(false) }
+    val recordedPassTypes = remember { mutableSetOf<Int>() }
+    var remainingMarkedFailed by remember { mutableStateOf(false) }
 
     DisposableEffect(sensorManager) {
         val listener = object : SensorEventListener {
@@ -110,7 +111,6 @@ fun SensorTestScreen(
                 val newMin = minOf(current.minVal, v0)
                 val newMax = maxOf(current.maxVal, v0)
                 val newCount = current.sampleCount + 1
-
                 val maxRange = event.sensor.maximumRange.takeIf { it > 0f } ?: current.maxRange
 
                 val isVerifiedNow = current.verified || when (type) {
@@ -167,6 +167,19 @@ fun SensorTestScreen(
                     sampleCount = newCount,
                     verified = isVerifiedNow
                 )
+
+                // Her dogrulanan sensor aninda kaydedilir; geri cikinca sonuc kaybolmaz
+                if (isVerifiedNow && type !in recordedPassTypes) {
+                    recordedPassTypes.add(type)
+                    onResultRecorded(
+                        TestResult(
+                            category = TestCategory.SENSOR,
+                            testName = current.spec.title,
+                            status = TestStatus.PASS,
+                            measuredValue = text
+                        )
+                    )
+                }
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -193,27 +206,7 @@ fun SensorTestScreen(
     val verifiedCount = readings.values.count { it.available && it.verified }
     val allVerified = availableCount > 0 && verifiedCount == availableCount
 
-    fun commitResults() {
-        readings.values.filter { it.available }.forEach { r ->
-            onResultRecorded(
-                TestResult(
-                    category = TestCategory.SENSOR,
-                    testName = r.spec.title,
-                    status = if (r.verified) TestStatus.PASS else TestStatus.FAIL,
-                    measuredValue = r.formattedValue
-                )
-            )
-        }
-    }
-
-    LaunchedEffect(allVerified) {
-        if (allVerified && !allFinishedSent) {
-            allFinishedSent = true
-            commitResults()
-        }
-    }
-
-    Scaffold(containerColor = NavyBg) { padding ->
+    Scaffold(containerColor = cs.background) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -233,10 +226,11 @@ fun SensorTestScreen(
             ) {
                 items(specs) { spec ->
                     val r = readings[spec.type] ?: return@items
+                    val failedNow = remainingMarkedFailed && r.available && !r.verified
                     val border = when {
-                        !r.available -> CardBorder
-                        r.verified -> AccentGreen.copy(alpha = 0.7f)
-                        else -> CardBorder
+                        r.verified -> sem.pass.copy(alpha = 0.7f)
+                        failedNow -> sem.fail.copy(alpha = 0.7f)
+                        else -> null
                     }
                     FlatCard(borderColor = border) {
                         Row(
@@ -244,72 +238,82 @@ fun SensorTestScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(r.spec.title, color = TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(r.spec.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
                             StatusTag(
                                 label = when {
                                     !r.available -> "Yok"
                                     r.verified -> TestStatus.PASS.label
+                                    failedNow -> TestStatus.FAIL.label
                                     else -> TestStatus.PENDING.label
                                 },
                                 color = when {
-                                    !r.available -> TextMuted
-                                    r.verified -> AccentGreen
-                                    else -> TextMuted
+                                    !r.available -> cs.onSurfaceVariant
+                                    r.verified -> sem.pass
+                                    failedNow -> sem.fail
+                                    else -> cs.onSurfaceVariant
                                 }
                             )
                         }
                         if (r.hardwareName != null) {
-                            Text(r.hardwareName, color = TextMuted, fontSize = 11.sp)
+                            Text(r.hardwareName, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                         }
                         Text(
-                            r.formattedValue,
-                            color = if (r.verified) AccentGreen else AccentBlue,
+                            text = r.formattedValue,
+                            color = if (r.verified) sem.pass else cs.primary,
                             fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace
                         )
                         if (r.available && !r.verified) {
-                            Text(r.spec.actionHint, color = TextMuted, fontSize = 11.5.sp)
+                            Text(r.spec.actionHint, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
             }
 
-            if (!allVerified) {
+            if (!allVerified && !remainingMarkedFailed) {
                 OutlinedButton(
                     onClick = {
-                        if (!allFinishedSent) {
-                            allFinishedSent = true
-                            commitResults()
+                        remainingMarkedFailed = true
+                        readings.values.filter { it.available && !it.verified }.forEach { r ->
+                            onResultRecorded(
+                                TestResult(
+                                    category = TestCategory.SENSOR,
+                                    testName = r.spec.title,
+                                    status = TestStatus.FAIL,
+                                    measuredValue = r.formattedValue
+                                )
+                            )
                         }
                     },
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, CardBorder),
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, sem.warn.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
                 ) {
-                    Text(
-                        "Kalanları Kaldı İşaretle ($verifiedCount/$availableCount)",
-                        color = AccentAmber,
-                        fontSize = 12.5.sp
-                    )
+                    Text("Kalanları Kaldı İşaretle ($verifiedCount/$availableCount)", color = sem.warn)
                 }
             }
+
             if (onNextInFlow != null) {
                 OutlinedButton(
                     onClick = onNextInFlow,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, CardBorder),
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
                 ) {
-                    Text("Sonraki Test: CPU / GPU / RAM", color = TextPrimary, fontSize = 13.sp)
+                    Text("Sonraki: CPU / GPU / RAM")
                 }
             } else if (allVerified) {
                 Button(
                     onClick = onBack,
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
                 ) {
-                    Text("Ana Sayfaya Dön", color = NavyBg, fontWeight = FontWeight.SemiBold)
+                    Text("Ana Sayfaya Dön")
                 }
             }
         }

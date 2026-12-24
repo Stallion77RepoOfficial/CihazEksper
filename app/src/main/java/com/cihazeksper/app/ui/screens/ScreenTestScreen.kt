@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.hardware.display.DisplayManager
 import android.view.Display
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,7 +23,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -35,8 +38,7 @@ import com.cihazeksper.app.data.model.TestCategory
 import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
 import com.cihazeksper.app.ui.components.*
-import com.cihazeksper.app.ui.theme.*
-import kotlinx.coroutines.delay
+import com.cihazeksper.app.ui.theme.LocalSemanticColors
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -77,6 +79,7 @@ fun ScreenTestScreen(
     onNextInFlow: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
     val displaySpecs = remember(context) { readScreenMetrics(context) }
 
     var activeTabName by rememberSaveable { mutableStateOf(ScreenSubTest.TOUCH_GRID.name) }
@@ -87,7 +90,7 @@ fun ScreenTestScreen(
     var requiredFingers by rememberSaveable { mutableIntStateOf(2) }
     var brightnessLevel by rememberSaveable(autoMaxBrightness) {
         mutableFloatStateOf(if (autoMaxBrightness) 1f else -1f)
-    } // -1f = sistem otomatik
+    }
 
     var fullScreenPixelIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var pixelSweepDone by rememberSaveable { mutableStateOf(false) }
@@ -101,7 +104,6 @@ fun ScreenTestScreen(
     val multiTouchStatus = TestStatus.valueOf(multiTouchStatusName)
     val deadPixelStatus = TestStatus.valueOf(deadPixelStatusName)
 
-    // Pencere parlakligini guvenle uygula ve ekrandan cikarken sisteme iade et
     DisposableEffect(context, brightnessLevel) {
         val window = context.findScreenActivity()?.window
         if (window != null) {
@@ -130,6 +132,10 @@ fun ScreenTestScreen(
         )
     }
 
+    BackHandler(enabled = fullScreenPixelIndex != null) {
+        fullScreenPixelIndex = null
+    }
+
     if (fullScreenPixelIndex != null) {
         val idx = fullScreenPixelIndex!!
         val (label, color) = pixelColors[idx]
@@ -149,7 +155,7 @@ fun ScreenTestScreen(
             contentAlignment = Alignment.BottomCenter
         ) {
             Text(
-                text = "$label (${idx + 1}/${pixelColors.size}) Sonraki için dokunun",
+                text = "$label (${idx + 1}/${pixelColors.size})",
                 color = textColor.copy(alpha = 0.72f),
                 fontSize = 13.sp,
                 modifier = Modifier.padding(bottom = 36.dp)
@@ -158,13 +164,13 @@ fun ScreenTestScreen(
         return
     }
 
-    Scaffold(containerColor = NavyBg) { padding ->
+    Scaffold(containerColor = cs.background) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             DiagnosticTopBar(
                 title = "Ekran",
@@ -172,44 +178,71 @@ fun ScreenTestScreen(
                 onBack = onBack
             )
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ScreenSubTest.entries.forEach { tab ->
-                    val selected = tab == activeTab
-                    val st = when (tab) {
-                        ScreenSubTest.TOUCH_GRID -> touchGridStatus
-                        ScreenSubTest.MULTI_TOUCH -> multiTouchStatus
-                        ScreenSubTest.DEAD_PIXEL -> deadPixelStatus
-                    }
-                    Surface(
-                        onClick = { activeTabName = tab.name },
-                        color = if (selected) AccentBlue else CardBg,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, if (selected) AccentBlue else CardBorder),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+            Surface(
+                color = cs.surfaceContainerHigh,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ScreenSubTest.entries.forEach { tab ->
+                        val selected = tab == activeTab
+                        val st = when (tab) {
+                            ScreenSubTest.TOUCH_GRID -> touchGridStatus
+                            ScreenSubTest.MULTI_TOUCH -> multiTouchStatus
+                            ScreenSubTest.DEAD_PIXEL -> deadPixelStatus
+                        }
+                        Surface(
+                            onClick = { activeTabName = tab.name },
+                            color = if (selected) cs.primaryContainer else Color.Transparent,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Text(tab.title, color = if (selected) Color.White else TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            Text(st.label, color = if (selected) Color.White.copy(alpha = 0.85f) else statusColorClean(st), fontSize = 10.sp)
+                            Column(
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = tab.title,
+                                    color = if (selected) cs.onPrimaryContainer else cs.onSurface,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = st.label,
+                                    color = if (selected) cs.onPrimaryContainer.copy(alpha = 0.85f) else statusColorClean(st),
+                                    fontSize = 10.sp
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
                 when (activeTab) {
                     ScreenSubTest.TOUCH_GRID -> {
                         TouchGridAutoPanel(
                             density = gridDensity,
-                            passed = touchGridStatus == TestStatus.PASS,
+                            status = touchGridStatus,
                             onChangeDensity = {
                                 gridDensityName = it.name
                                 touchGridStatusName = TestStatus.PENDING.name
                             },
+                            onReset = {
+                                touchGridStatusName = TestStatus.PENDING.name
+                            },
                             onAutoPassed = { pct ->
-                                if (touchGridStatus == TestStatus.PENDING) {
+                                if (touchGridStatus != TestStatus.PASS) {
                                     touchGridStatusName = TestStatus.PASS.name
                                     onResultRecorded(
                                         TestResult(
@@ -239,7 +272,7 @@ fun ScreenTestScreen(
                         MultiTouchAutoPanel(
                             targetFingers = requiredFingers,
                             maxFingers = maxFingersSeen,
-                            passed = multiTouchStatus == TestStatus.PASS,
+                            status = multiTouchStatus,
                             onChangeTarget = {
                                 requiredFingers = it
                                 maxFingersSeen = 0
@@ -247,7 +280,7 @@ fun ScreenTestScreen(
                             },
                             onFingersDetected = { count ->
                                 if (count > maxFingersSeen) maxFingersSeen = count
-                                if (count >= requiredFingers && multiTouchStatus == TestStatus.PENDING) {
+                                if (count >= requiredFingers && multiTouchStatus != TestStatus.PASS) {
                                     multiTouchStatusName = TestStatus.PASS.name
                                     onResultRecorded(
                                         TestResult(
@@ -299,11 +332,12 @@ fun ScreenTestScreen(
             if (onNextInFlow != null) {
                 OutlinedButton(
                     onClick = onNextInFlow,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, CardBorder),
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
                 ) {
-                    Text("Sonraki Test: Batarya ve Şarj", color = TextPrimary, fontSize = 13.sp)
+                    Text("Sonraki: Batarya ve Şarj")
                 }
             }
         }
@@ -313,11 +347,15 @@ fun ScreenTestScreen(
 @Composable
 private fun TouchGridAutoPanel(
     density: GridDensity,
-    passed: Boolean,
+    status: TestStatus,
     onChangeDensity: (GridDensity) -> Unit,
+    onReset: () -> Unit,
     onAutoPassed: (Int) -> Unit,
     onSkipFailed: (Int) -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
+    val passed = status == TestStatus.PASS
     val cols = density.cols
     val rows = density.rows
     val total = cols * rows
@@ -339,10 +377,12 @@ private fun TouchGridAutoPanel(
     }
 
     val pct = (touchedCells.size * 100) / total
+    val gridLineColor = cs.outlineVariant
+    val hitFillColor = sem.pass.copy(alpha = 0.72f)
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OptionRow(
-            label = "Izgara Yoğunluğu",
+            label = "Izgara",
             options = GridDensity.entries.map { it to it.label },
             selected = density,
             onSelect = onChangeDensity
@@ -354,14 +394,20 @@ private fun TouchGridAutoPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (passed) "Geçti" else "Tüm kareleri tarayın: %$pct (${touchedCells.size}/$total)",
-                color = if (passed) AccentGreen else TextPrimary,
-                fontSize = 12.5.sp,
+                text = if (passed) "Geçti (${touchedCells.size}/$total)" else "%$pct (${touchedCells.size}/$total)",
+                color = if (passed) sem.pass else cs.onSurface,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                fontFamily = if (passed) FontFamily.Default else FontFamily.Monospace
+                fontFamily = FontFamily.Monospace
             )
-            IconButton(onClick = { touchedCells = emptySet() }, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.Refresh, contentDescription = "Sıfırla", tint = AccentBlue, modifier = Modifier.size(18.dp))
+            IconButton(
+                onClick = {
+                    touchedCells = emptySet()
+                    onReset()
+                },
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = "Sıfırla", tint = cs.primary, modifier = Modifier.size(18.dp))
             }
         }
 
@@ -369,8 +415,12 @@ private fun TouchGridAutoPanel(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(CardBg, RoundedCornerShape(10.dp))
-                .border(1.dp, if (passed) AccentGreen else CardBorder, RoundedCornerShape(10.dp))
+                .background(cs.surfaceContainerLow, RoundedCornerShape(14.dp))
+                .border(
+                    1.dp,
+                    if (status != TestStatus.PENDING) statusColorClean(status) else cs.outlineVariant,
+                    RoundedCornerShape(14.dp)
+                )
                 .onSizeChanged { boxSize = it }
                 .pointerInput(density) {
                     detectTapGestures { offset -> markPoint(offset) }
@@ -389,16 +439,18 @@ private fun TouchGridAutoPanel(
                     for (c in 0 until cols) {
                         val idx = r * cols + c
                         val hit = idx in touchedCells
+                        if (hit) {
+                            drawRect(
+                                color = hitFillColor,
+                                topLeft = Offset(c * cellW + 1.5f, r * cellH + 1.5f),
+                                size = Size(cellW - 3f, cellH - 3f)
+                            )
+                        }
                         drawRect(
-                            color = if (hit) AccentGreen.copy(alpha = 0.72f) else Color.Transparent,
-                            topLeft = Offset(c * cellW + 1.5f, r * cellH + 1.5f),
-                            size = androidx.compose.ui.geometry.Size(cellW - 3f, cellH - 3f)
-                        )
-                        drawRect(
-                            color = CardBorder,
+                            color = gridLineColor,
                             topLeft = Offset(c * cellW, r * cellH),
-                            size = androidx.compose.ui.geometry.Size(cellW, cellH),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1f)
+                            size = Size(cellW, cellH),
+                            style = Stroke(width = 1f)
                         )
                     }
                 }
@@ -408,11 +460,13 @@ private fun TouchGridAutoPanel(
         if (!passed) {
             OutlinedButton(
                 onClick = { onSkipFailed(pct) },
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, CardBorder),
-                modifier = Modifier.fillMaxWidth().height(40.dp)
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, sem.warn.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
             ) {
-                Text("Ölü Bölge İşaretle", color = AccentAmber, fontSize = 12.5.sp)
+                Text("Ölü Bölge İşaretle", color = sem.warn)
             }
         }
     }
@@ -422,16 +476,20 @@ private fun TouchGridAutoPanel(
 private fun MultiTouchAutoPanel(
     targetFingers: Int,
     maxFingers: Int,
-    passed: Boolean,
+    status: TestStatus,
     onChangeTarget: (Int) -> Unit,
     onFingersDetected: (Int) -> Unit,
     onSkipFailed: () -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
+    val passed = status == TestStatus.PASS
     var activePoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    val ringColor = cs.primary
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OptionRow(
-            label = "Hedef Parmak Sayısı",
+            label = "Hedef Parmak",
             options = listOf(2 to "2 Parmak", 3 to "3 Parmak", 5 to "5 Parmak"),
             selected = targetFingers,
             onSelect = onChangeTarget
@@ -443,19 +501,23 @@ private fun MultiTouchAutoPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                if (passed) "Algılanan: $maxFingers parmak" else "Aynı anda $targetFingers parmakla dokunun (Maks: $maxFingers)",
-                color = TextPrimary,
-                fontSize = 12.5.sp
+                text = "Algılanan: $maxFingers / $targetFingers",
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurface
             )
-            StatusTag(if (passed) "Geçti" else "Bekliyor", if (passed) AccentGreen else TextMuted)
+            StatusTag(status.label, statusColorClean(status))
         }
 
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(CardBg, RoundedCornerShape(10.dp))
-                .border(1.dp, if (passed) AccentGreen else CardBorder, RoundedCornerShape(10.dp))
+                .background(cs.surfaceContainerLow, RoundedCornerShape(14.dp))
+                .border(
+                    1.dp,
+                    if (status != TestStatus.PENDING) statusColorClean(status) else cs.outlineVariant,
+                    RoundedCornerShape(14.dp)
+                )
                 .pointerInput(targetFingers) {
                     awaitPointerEventScope {
                         while (true) {
@@ -472,15 +534,15 @@ private fun MultiTouchAutoPanel(
         ) {
             if (activePoints.isEmpty()) {
                 Text(
-                    if (passed) "Geçti ($maxFingers parmak)" else "$targetFingers parmakla ekrana dokunun",
-                    color = if (passed) AccentGreen else TextMuted,
-                    fontSize = 14.sp
+                    text = if (passed) "$maxFingers parmak doğrulandı" else "$targetFingers parmakla dokunun",
+                    color = if (passed) sem.pass else cs.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyLarge
                 )
             }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 activePoints.forEach { pt ->
-                    drawCircle(color = AccentBlue.copy(alpha = 0.35f), radius = 56f, center = pt)
-                    drawCircle(color = AccentBlue, radius = 18f, center = pt)
+                    drawCircle(color = ringColor.copy(alpha = 0.28f), radius = 56f, center = pt)
+                    drawCircle(color = ringColor, radius = 18f, center = pt)
                 }
             }
         }
@@ -488,11 +550,13 @@ private fun MultiTouchAutoPanel(
         if (!passed) {
             OutlinedButton(
                 onClick = onSkipFailed,
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, CardBorder),
-                modifier = Modifier.fillMaxWidth().height(40.dp)
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, sem.warn.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
             ) {
-                Text("Algılanmadı İşaretle", color = AccentAmber, fontSize = 12.5.sp)
+                Text("Algılanmadı İşaretle", color = sem.warn)
             }
         }
     }
@@ -507,23 +571,21 @@ private fun DeadPixelPanel(
     onStartFullScreen: () -> Unit,
     onMark: (TestStatus) -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
+
     FlatCard(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Tam Ekran Renk ve Parlaklık", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text("Ölü Piksel ve Yanık", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
             StatusTag(status.label, statusColorClean(status))
         }
-        Text(
-            "6 tam ekran renkte ölü piksel, gölge veya ekran yanığı olup olmadığını kontrol edin.",
-            color = TextMuted,
-            fontSize = 12.5.sp
-        )
 
         OptionRow(
-            label = "Test Parlaklığı",
+            label = "Parlaklık",
             options = listOf(-1f to "Sistem", 0.25f to "%25", 0.60f to "%60", 1.0f to "%100"),
             selected = brightnessLevel,
             onSelect = onSelectBrightness
@@ -534,51 +596,48 @@ private fun DeadPixelPanel(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(26.dp)
-                        .background(c, RoundedCornerShape(6.dp))
-                        .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+                        .height(28.dp)
+                        .background(c, RoundedCornerShape(8.dp))
+                        .border(1.dp, cs.outlineVariant, RoundedCornerShape(8.dp))
                 )
             }
         }
 
         Button(
             onClick = onStartFullScreen,
-            colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.fillMaxWidth().height(44.dp)
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
         ) {
-            Text(
-                if (sweepDone) "Renk Taramasını Tekrarla" else "6 Renk Taramasını Başlat",
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.5.sp
-            )
+            Text(if (sweepDone) "Renk Taramasını Tekrarla" else "6 Renk Taramasını Başlat")
         }
 
         Spacer(modifier = Modifier.weight(1f))
 
         if (sweepDone || status != TestStatus.PENDING) {
-            Text("Ekranda ölü piksel veya yanık var mı?", color = TextPrimary, fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
                     onClick = { onMark(TestStatus.PASS) },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.weight(1f).height(44.dp)
+                    colors = ButtonDefaults.buttonColors(containerColor = sem.pass, contentColor = Color.White),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
                 ) {
-                    Text("Ekran Temiz", color = NavyBg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Ekran Temiz")
                 }
                 Button(
                     onClick = { onMark(TestStatus.FAIL) },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.weight(1f).height(44.dp)
+                    colors = ButtonDefaults.buttonColors(containerColor = sem.fail, contentColor = Color.White),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
                 ) {
-                    Text("Kusur Var", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Kusur Var")
                 }
             }
         }
     }
 }
-
-fun statusColor(status: TestStatus): Color = statusColorClean(status)

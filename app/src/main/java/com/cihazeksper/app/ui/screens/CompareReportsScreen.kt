@@ -31,13 +31,8 @@ import com.cihazeksper.app.data.model.TestResult
 import com.cihazeksper.app.data.model.TestStatus
 import com.cihazeksper.app.data.valuation.DeviceValuationEngine
 import com.cihazeksper.app.data.valuation.DeviceValuationReport
-import com.cihazeksper.app.ui.components.DiagnosticTopBar
-import com.cihazeksper.app.ui.components.FlatCard
-import com.cihazeksper.app.ui.components.KeyValueRow
-import com.cihazeksper.app.ui.components.OptionRow
-import com.cihazeksper.app.ui.components.SectionLabel
-import com.cihazeksper.app.ui.components.statusColorClean
-import com.cihazeksper.app.ui.theme.*
+import com.cihazeksper.app.ui.components.*
+import com.cihazeksper.app.ui.theme.LocalSemanticColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,10 +75,12 @@ fun CompareReportsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
     val formatter = remember { SimpleDateFormat("dd.MM.yy HH:mm", Locale.getDefault()) }
 
     if (inspections.size < 2) {
-        Scaffold(containerColor = NavyBg) { padding ->
+        Scaffold(containerColor = cs.background) { padding ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -92,22 +89,12 @@ fun CompareReportsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 DiagnosticTopBar(
-                    title = "Rapor Karşılaştırma",
+                    title = "Karşılaştırma",
                     subtitle = "${inspections.size} kayıtlı rapor",
                     onBack = onBack
                 )
                 FlatCard {
-                    Text(
-                        text = "En az 2 kayıtlı rapor gerekiyor",
-                        color = TextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Yan yana kıyaslama yapabilmek için Rapor ekranından en az iki ekspertiz kaydı oluşturun.",
-                        color = TextMuted,
-                        fontSize = 13.sp
-                    )
+                    Text("En az 2 kayıtlı rapor gerekiyor.", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
                 }
             }
         }
@@ -182,16 +169,16 @@ fun CompareReportsScreen(
     val verdictText = remember(scoreA, scoreB, failA, failB, deltaTempA, deltaTempB, reportA, reportB) {
         val diff = scoreA - scoreB
         when {
-            diff > 0 -> "Cihaz A (${reportA.inspection.deviceModel}), $diff puan daha yüksek sağlık skoru ile önde ($failA vs $failB kalan test)."
-            diff < 0 -> "Cihaz B (${reportB.inspection.deviceModel}), ${abs(diff)} puan daha yüksek sağlık skoru ile önde ($failB vs $failA kalan test)."
+            diff > 0 -> "Cihaz A (${reportA.inspection.deviceModel}) $diff puan önde ($failA vs $failB kalan)."
+            diff < 0 -> "Cihaz B (${reportB.inspection.deviceModel}) ${abs(diff)} puan önde ($failB vs $failA kalan)."
             failA != failB -> if (failA < failB) {
-                "Sağlık skorları eşit ($scoreA/100); Cihaz A daha az kalan teste sahip ($failA vs $failB)."
+                "Skor eşit ($scoreA/100); Cihaz A daha az kalan teste sahip ($failA vs $failB)."
             } else {
-                "Sağlık skorları eşit ($scoreA/100); Cihaz B daha az kalan teste sahip ($failB vs $failA)."
+                "Skor eşit ($scoreA/100); Cihaz B daha az kalan teste sahip ($failB vs $failA)."
             }
             else -> {
                 val cooler = if (deltaTempA <= deltaTempB) "Cihaz A" else "Cihaz B"
-                "İki rapor aynı sağlık skorunda ($scoreA/100); termal artışta $cooler daha serin."
+                "Skor eşit ($scoreA/100); $cooler daha serin çalıştı."
             }
         }
     }
@@ -222,7 +209,7 @@ fun CompareReportsScreen(
         }
     }
 
-    Scaffold(containerColor = NavyBg) { padding ->
+    Scaffold(containerColor = cs.background) { padding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -233,12 +220,8 @@ fun CompareReportsScreen(
         ) {
             item {
                 DiagnosticTopBar(
-                    title = "Rapor Karşılaştırma",
-                    subtitle = if (viewMode == CompareViewMode.BATCH) {
-                        "${inspections.size} cihaz toplu sıralama"
-                    } else {
-                        "Kayıtlı iki ekspertiz raporu yan yana"
-                    },
+                    title = "Karşılaştırma",
+                    subtitle = if (viewMode == CompareViewMode.BATCH) "${inspections.size} cihaz" else null,
                     onBack = onBack,
                     trailing = {
                         if (viewMode == CompareViewMode.SIDE_BY_SIDE) {
@@ -249,40 +232,44 @@ fun CompareReportsScreen(
                                     secondId = oldA
                                 }
                             ) {
-                                Icon(Icons.Default.SwapHoriz, contentDescription = "Yer Değiştir", tint = AccentBlue)
+                                Icon(Icons.Default.SwapHoriz, contentDescription = "Yer Değiştir", tint = cs.primary)
                             }
                         }
                     }
                 )
             }
 
-            // Ikili / Toplu kiyaslama secici
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Surface(
+                    color = cs.surfaceContainerHigh,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    CompareViewMode.entries.forEach { mode ->
-                        val selected = mode == viewMode
-                        val label = if (mode == CompareViewMode.BATCH) {
-                            "${mode.label} (${inspections.size})"
-                        } else {
-                            mode.label
-                        }
-                        Surface(
-                            onClick = { viewModeName = mode.name },
-                            color = if (selected) AccentBlue.copy(alpha = 0.16f) else CardBg,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, if (selected) AccentBlue else CardBorder),
-                            modifier = Modifier.weight(1f).height(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = label,
-                                    color = if (selected) AccentBlue else TextMuted,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        CompareViewMode.entries.forEach { mode ->
+                            val selected = mode == viewMode
+                            val label = if (mode == CompareViewMode.BATCH) "${mode.label} (${inspections.size})" else mode.label
+                            Surface(
+                                onClick = { viewModeName = mode.name },
+                                color = if (selected) cs.primaryContainer else Color.Transparent,
+                                shape = RoundedCornerShape(9.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                    )
+                                }
                             }
                         }
                     }
@@ -296,27 +283,18 @@ fun CompareReportsScreen(
                     val totalMax = batchRows.sumOf { it.valuation.estimatedMaxTry }
                     val leader = batchRows.first()
 
-                    FlatCard(borderColor = AccentBlue.copy(alpha = 0.65f)) {
-                        SectionLabel("Toplu Cihaz Özeti")
-                        KeyValueRow("Karşılaştırılan Cihaz", "${batchRows.size} kayıt", AccentBlue, mono = true)
-                        KeyValueRow("Ortalama Sağlık Skoru", "$avgScore/100", scoreColor(avgScore), mono = true)
-                        KeyValueRow(
-                            "Öne Çıkan Cihaz",
-                            "${leader.item.inspection.deviceModel} · ${leader.item.inspection.healthScore}/100",
-                            AccentGreen
-                        )
-                        KeyValueRow(
-                            "Toplam Tahmini Değer",
-                            DeviceValuationEngine.formatRangeCompact(totalMin, totalMax),
-                            TextPrimary,
-                            mono = true
-                        )
-                        OutlinedButton(
+                    FlatCard(borderColor = cs.primary.copy(alpha = 0.55f)) {
+                        SectionLabel("Toplu Özet")
+                        KeyValueRow("Cihaz Sayısı", "${batchRows.size}", cs.primary, mono = true)
+                        KeyValueRow("Ortalama Skor", "$avgScore/100", scoreColor(avgScore), mono = true)
+                        KeyValueRow("Öne Çıkan", "${leader.item.inspection.deviceModel} · ${leader.item.inspection.healthScore}/100", sem.pass)
+                        KeyValueRow("Toplam Değer", DeviceValuationEngine.formatRangeCompact(totalMin, totalMax), cs.onSurface, mono = true)
+                        FilledTonalButton(
                             onClick = {
                                 val header = shopName.trim().ifBlank { "CihazEksper" }
                                 val summaryText = buildString {
-                                    appendLine("$header — Toplu Cihaz Kıyaslama Özeti (${batchRows.size} cihaz)")
-                                    appendLine("Ortalama Skor: $avgScore/100 | Toplam Tahmini Değer: ${DeviceValuationEngine.formatRangeCompact(totalMin, totalMax)}")
+                                    appendLine("$header — Toplu Kıyaslama (${batchRows.size} cihaz)")
+                                    appendLine("Ortalama Skor: $avgScore/100 | Toplam Değer: ${DeviceValuationEngine.formatRangeCompact(totalMin, totalMax)}")
                                     appendLine()
                                     batchRows.forEachIndexed { idx, row ->
                                         val ins = row.item.inspection
@@ -324,7 +302,7 @@ fun CompareReportsScreen(
                                         appendLine(
                                             String.format(
                                                 Locale.US,
-                                                "#%d %s | Skor: %d/100 (%s) | Değer: %s | Test: %dG/%dU/%dK | Pil Δ: %+.1f C | %s",
+                                                "#%d %s | %d/100 (%s) | %s | %dG/%dU/%dK | Pil %+.1f C | %s",
                                                 idx + 1,
                                                 ins.deviceModel,
                                                 ins.healthScore,
@@ -339,22 +317,23 @@ fun CompareReportsScreen(
                                         )
                                     }
                                 }.trim()
-                                ReportExporter.shareText(context, summaryText, "$header Toplu Cihaz Kıyaslama")
+                                ReportExporter.shareText(context, summaryText, "$header Toplu Kıyaslama")
                             },
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, AccentBlue),
-                            modifier = Modifier.fillMaxWidth().height(38.dp)
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
                         ) {
-                            Icon(Icons.Default.Share, contentDescription = null, tint = AccentBlue, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Toplu Özeti Paylaş", color = AccentBlue, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Özeti Paylaş")
                         }
                     }
                 }
 
                 item {
                     OptionRow(
-                        label = "Sıralama Ölçütü",
+                        label = "Sıralama",
                         options = BatchSortBy.entries.map { it.name to it.label },
                         selected = batchSortName,
                         onSelect = { batchSortName = it }
@@ -367,7 +346,7 @@ fun CompareReportsScreen(
                     val leaderId = batchRows.first().item.inspection.id
                     val fallbackSecondId = batchRows.getOrNull(1)?.item?.inspection?.id ?: leaderId
 
-                    FlatCard(borderColor = if (idx == 0) AccentGreen.copy(alpha = 0.7f) else CardBorder) {
+                    FlatCard(borderColor = if (idx == 0) sem.pass.copy(alpha = 0.65f) else null) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -379,32 +358,30 @@ fun CompareReportsScreen(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Surface(
-                                    color = if (idx == 0) AccentGreen.copy(alpha = 0.16f) else SurfaceElevated,
-                                    shape = RoundedCornerShape(6.dp),
-                                    border = BorderStroke(1.dp, if (idx == 0) AccentGreen else CardBorder)
+                                    color = if (idx == 0) sem.passContainer else cs.surfaceContainerHigh,
+                                    shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text(
                                         text = "#${idx + 1}",
-                                        color = if (idx == 0) AccentGreen else TextMuted,
+                                        color = if (idx == 0) sem.pass else cs.onSurfaceVariant,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = ins.deviceModel,
-                                        color = TextPrimary,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = cs.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "${formatter.format(Date(ins.createdAtEpochMs))} · ${row.item.results.size} test",
-                                        color = TextMuted,
-                                        fontSize = 11.sp
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant
                                     )
                                 }
                             }
@@ -417,28 +394,11 @@ fun CompareReportsScreen(
                             )
                         }
 
-                        HorizontalDivider(color = CardBorder)
-                        KeyValueRow(
-                            "Tahmini Değer",
-                            DeviceValuationEngine.formatRangeCompact(row.valuation.estimatedMinTry, row.valuation.estimatedMaxTry),
-                            AccentGreen,
-                            mono = true
-                        )
-                        KeyValueRow(
-                            "Geçti / Uyarı / Kaldı",
-                            "${row.passCount} / ${row.warnCount} / ${row.failCount}",
-                            if (row.failCount == 0) AccentGreen else AccentRed,
-                            mono = true
-                        )
-                        KeyValueRow(
-                            "Pil Sıcaklık Artışı",
-                            String.format(Locale.US, "%+.1f C", row.deltaTempC),
-                            if (row.deltaTempC <= 5f) AccentGreen else AccentAmber,
-                            mono = true
-                        )
-                        if (ins.notes.isNotBlank()) {
-                            KeyValueRow("Not", ins.notes, TextMuted)
-                        }
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
+                        KeyValueRow("Değer", DeviceValuationEngine.formatRangeCompact(row.valuation.estimatedMinTry, row.valuation.estimatedMaxTry), sem.pass, mono = true)
+                        KeyValueRow("G / U / K", "${row.passCount} / ${row.warnCount} / ${row.failCount}", if (row.failCount == 0) sem.pass else sem.fail, mono = true)
+                        KeyValueRow("Pil Artışı", String.format(Locale.US, "%+.1f C", row.deltaTempC), if (row.deltaTempC <= 5f) sem.pass else sem.warn, mono = true)
+                        if (ins.notes.isNotBlank()) KeyValueRow("Not", ins.notes, cs.onSurfaceVariant)
 
                         OutlinedButton(
                             onClick = {
@@ -451,257 +411,211 @@ fun CompareReportsScreen(
                                 }
                                 viewModeName = CompareViewMode.SIDE_BY_SIDE.name
                             },
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, CardBorder),
-                            modifier = Modifier.fillMaxWidth().height(36.dp)
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(38.dp)
                         ) {
-                            Text(
-                                text = if (idx == 0) "#2 ile Yan Yana Kıyasla" else "#1 ile Yan Yana Kıyasla",
-                                color = AccentBlue,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Text(if (idx == 0) "#2 ile Kıyasla" else "#1 ile Kıyasla", fontSize = 12.sp)
                         }
                     }
                 }
             } else {
-
-            // Cihaz A / Cihaz B seciciler
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ReportPickerCard(
-                        slotLabel = "CİHAZ A",
-                        accent = AccentBlue,
-                        selected = reportA,
-                        all = inspections,
-                        formatter = formatter,
-                        onSelect = { firstId = it },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ReportPickerCard(
-                        slotLabel = "CİHAZ B",
-                        accent = AccentGreen,
-                        selected = reportB,
-                        all = inspections,
-                        formatter = formatter,
-                        onSelect = { secondId = it },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // Ozet karar karti
-            item {
-                val borderCol = when {
-                    scoreA > scoreB -> AccentBlue
-                    scoreB > scoreA -> AccentGreen
-                    else -> CardBorder
-                }
-                FlatCard(borderColor = borderCol) {
-                    Text("Karşılaştırma Özeti", color = TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text(verdictText, color = TextMuted, fontSize = 12.5.sp)
-                }
-            }
-
-            // Yan yana metrik tablosu
-            item {
-                SectionLabel("Genel Metrikler")
-                Spacer(Modifier.height(6.dp))
-                FlatCard {
-                    CompareHeaderRow(
-                        label = "Metrik",
-                        left = "Cihaz A",
-                        right = "Cihaz B"
-                    )
-                    HorizontalDivider(color = CardBorder)
-
-                    CompareMetricRow(
-                        label = "Sağlık Skoru",
-                        leftValue = "$scoreA/100" + if (scoreA > scoreB) " (+${scoreA - scoreB})" else "",
-                        rightValue = "$scoreB/100" + if (scoreB > scoreA) " (+${scoreB - scoreA})" else "",
-                        leftColor = scoreColor(scoreA),
-                        rightColor = scoreColor(scoreB),
-                        mono = true
-                    )
-                    CompareMetricRow(
-                        label = "Durum",
-                        leftValue = valA.conditionLabel,
-                        rightValue = valB.conditionLabel,
-                        leftColor = scoreColor(scoreA),
-                        rightColor = scoreColor(scoreB)
-                    )
-                    val priceDiff = valA.estimatedMidTry - valB.estimatedMidTry
-                    val leftPrice = DeviceValuationEngine.formatRangeCompact(valA.estimatedMinTry, valA.estimatedMaxTry) +
-                        if (showPriceDelta && priceDiff > 0) " (+${DeviceValuationEngine.formatTry(priceDiff)})" else ""
-                    val rightPrice = DeviceValuationEngine.formatRangeCompact(valB.estimatedMinTry, valB.estimatedMaxTry) +
-                        if (showPriceDelta && priceDiff < 0) " (+${DeviceValuationEngine.formatTry(abs(priceDiff))})" else ""
-                    CompareMetricRow(
-                        label = "Tahmini Değer",
-                        leftValue = leftPrice,
-                        rightValue = rightPrice,
-                        leftColor = if (valA.estimatedMidTry >= valB.estimatedMidTry) AccentGreen else TextPrimary,
-                        rightColor = if (valB.estimatedMidTry >= valA.estimatedMidTry) AccentGreen else TextPrimary,
-                        mono = true
-                    )
-                    CompareMetricRow(
-                        label = "Geçti / Uyarı / Kaldı",
-                        leftValue = "$passA / $warnA / $failA",
-                        rightValue = "$passB / $warnB / $failB",
-                        leftColor = if (failA == 0) AccentGreen else AccentRed,
-                        rightColor = if (failB == 0) AccentGreen else AccentRed,
-                        mono = true
-                    )
-                    CompareMetricRow(
-                        label = "Pil Sıcaklık Artışı",
-                        leftValue = String.format(Locale.US, "%+.1f C", deltaTempA),
-                        rightValue = String.format(Locale.US, "%+.1f C", deltaTempB),
-                        leftColor = if (deltaTempA <= deltaTempB) AccentGreen else AccentAmber,
-                        rightColor = if (deltaTempB <= deltaTempA) AccentGreen else AccentAmber,
-                        mono = true
-                    )
-                    CompareMetricRow(
-                        label = "IMEI",
-                        leftValue = reportA.inspection.imeiStatus,
-                        rightValue = reportB.inspection.imeiStatus
-                    )
-                    CompareMetricRow(
-                        label = "Android",
-                        leftValue = reportA.inspection.androidVersion,
-                        rightValue = reportB.inspection.androidVersion
-                    )
-                    CompareMetricRow(
-                        label = "Tarih",
-                        leftValue = formatter.format(Date(reportA.inspection.createdAtEpochMs)),
-                        rightValue = formatter.format(Date(reportB.inspection.createdAtEpochMs)),
-                        mono = true
-                    )
-                    if (reportA.inspection.notes.isNotBlank() || reportB.inspection.notes.isNotBlank()) {
-                        CompareMetricRow(
-                            label = "Notlar",
-                            leftValue = reportA.inspection.notes.ifBlank { "-" },
-                            rightValue = reportB.inspection.notes.ifBlank { "-" }
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ReportPickerCard(
+                            slotLabel = "CİHAZ A",
+                            accent = cs.primary,
+                            selected = reportA,
+                            all = inspections,
+                            formatter = formatter,
+                            onSelect = { firstId = it },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ReportPickerCard(
+                            slotLabel = "CİHAZ B",
+                            accent = sem.pass,
+                            selected = reportB,
+                            all = inspections,
+                            formatter = formatter,
+                            onSelect = { secondId = it },
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
-            }
 
-            // Modul bazli yan yana puanlar
-            if (activeCategories.isNotEmpty()) {
                 item {
-                    SectionLabel("Modül Bazlı Puanlar")
+                    val borderCol = when {
+                        scoreA > scoreB -> cs.primary.copy(alpha = 0.65f)
+                        scoreB > scoreA -> sem.pass.copy(alpha = 0.65f)
+                        else -> null
+                    }
+                    FlatCard(borderColor = borderCol) {
+                        Text(verdictText, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+                    }
+                }
+
+                item {
+                    SectionLabel("Genel Metrikler")
                     Spacer(Modifier.height(6.dp))
                     FlatCard {
-                        activeCategories.forEachIndexed { idx, cat ->
-                            val mA = modMapA[cat]
-                            val mB = modMapB[cat]
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = cat.displayName,
-                                        color = TextPrimary,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = if (mA != null) "A: ${mA.score}" else "A: -",
-                                        color = if (mA != null) statusColorClean(mA.status) else TextMuted,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Text(
-                                        text = if (mB != null) "B: ${mB.score}" else "B: -",
-                                        color = if (mB != null) statusColorClean(mB.status) else TextMuted,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
+                        CompareHeaderRow(label = "Metrik", left = "Cihaz A", right = "Cihaz B")
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
+
+                        CompareMetricRow(
+                            label = "Skor",
+                            leftValue = "$scoreA/100" + if (scoreA > scoreB) " (+${scoreA - scoreB})" else "",
+                            rightValue = "$scoreB/100" + if (scoreB > scoreA) " (+${scoreB - scoreA})" else "",
+                            leftColor = scoreColor(scoreA),
+                            rightColor = scoreColor(scoreB),
+                            mono = true
+                        )
+                        CompareMetricRow(
+                            label = "Durum",
+                            leftValue = valA.conditionLabel,
+                            rightValue = valB.conditionLabel,
+                            leftColor = scoreColor(scoreA),
+                            rightColor = scoreColor(scoreB)
+                        )
+                        val priceDiff = valA.estimatedMidTry - valB.estimatedMidTry
+                        val leftPrice = DeviceValuationEngine.formatRangeCompact(valA.estimatedMinTry, valA.estimatedMaxTry) +
+                            if (showPriceDelta && priceDiff > 0) " (+${DeviceValuationEngine.formatTry(priceDiff)})" else ""
+                        val rightPrice = DeviceValuationEngine.formatRangeCompact(valB.estimatedMinTry, valB.estimatedMaxTry) +
+                            if (showPriceDelta && priceDiff < 0) " (+${DeviceValuationEngine.formatTry(abs(priceDiff))})" else ""
+                        CompareMetricRow(
+                            label = "Değer",
+                            leftValue = leftPrice,
+                            rightValue = rightPrice,
+                            leftColor = if (valA.estimatedMidTry >= valB.estimatedMidTry) sem.pass else cs.onSurface,
+                            rightColor = if (valB.estimatedMidTry >= valA.estimatedMidTry) sem.pass else cs.onSurface,
+                            mono = true
+                        )
+                        CompareMetricRow(
+                            label = "G / U / K",
+                            leftValue = "$passA / $warnA / $failA",
+                            rightValue = "$passB / $warnB / $failB",
+                            leftColor = if (failA == 0) sem.pass else sem.fail,
+                            rightColor = if (failB == 0) sem.pass else sem.fail,
+                            mono = true
+                        )
+                        CompareMetricRow(
+                            label = "Pil Artışı",
+                            leftValue = String.format(Locale.US, "%+.1f C", deltaTempA),
+                            rightValue = String.format(Locale.US, "%+.1f C", deltaTempB),
+                            leftColor = if (deltaTempA <= deltaTempB) sem.pass else sem.warn,
+                            rightColor = if (deltaTempB <= deltaTempA) sem.pass else sem.warn,
+                            mono = true
+                        )
+                        CompareMetricRow(label = "IMEI", leftValue = reportA.inspection.imeiStatus, rightValue = reportB.inspection.imeiStatus)
+                        CompareMetricRow(label = "Android", leftValue = reportA.inspection.androidVersion, rightValue = reportB.inspection.androidVersion)
+                        CompareMetricRow(
+                            label = "Tarih",
+                            leftValue = formatter.format(Date(reportA.inspection.createdAtEpochMs)),
+                            rightValue = formatter.format(Date(reportB.inspection.createdAtEpochMs)),
+                            mono = true
+                        )
+                        if (reportA.inspection.notes.isNotBlank() || reportB.inspection.notes.isNotBlank()) {
+                            CompareMetricRow(
+                                label = "Not",
+                                leftValue = reportA.inspection.notes.ifBlank { "-" },
+                                rightValue = reportB.inspection.notes.ifBlank { "-" }
+                            )
+                        }
+                    }
+                }
+
+                if (activeCategories.isNotEmpty()) {
+                    item {
+                        SectionLabel("Modül Puanları")
+                        Spacer(Modifier.height(6.dp))
+                        FlatCard {
+                            activeCategories.forEachIndexed { idx, cat ->
+                                val mA = modMapA[cat]
+                                val mB = modMapB[cat]
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(cat.displayName, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
+                                        Text(
+                                            text = if (mA != null) "A: ${mA.score}" else "A: -",
+                                            color = if (mA != null) statusColorClean(mA.status) else cs.onSurfaceVariant,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Text(
+                                            text = if (mB != null) "B: ${mB.score}" else "B: -",
+                                            color = if (mB != null) statusColorClean(mB.status) else cs.onSurfaceVariant,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        MiniScoreBar(
+                                            score = mA?.score,
+                                            barColor = if (mA != null) statusColorClean(mA.status) else cs.outlineVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MiniScoreBar(
+                                            score = mB?.score,
+                                            barColor = if (mB != null) statusColorClean(mB.status) else cs.outlineVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    MiniScoreBar(
-                                        score = mA?.score,
-                                        barColor = if (mA != null) statusColorClean(mA.status) else CardBorder,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    MiniScoreBar(
-                                        score = mB?.score,
-                                        barColor = if (mB != null) statusColorClean(mB.status) else CardBorder,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                if (idx < activeCategories.lastIndex) {
+                                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
                                 }
-                            }
-                            if (idx < activeCategories.lastIndex) {
-                                HorizontalDivider(color = CardBorder.copy(alpha = 0.5f))
                             }
                         }
                     }
                 }
-            }
 
-            // Test bazli filtre ve satirlar
-            item {
-                SectionLabel("Test Bazlı Karşılaştırma (${visibleTestNames.size})")
-                Spacer(Modifier.height(6.dp))
-                OptionRow(
-                    label = "Görünüm",
-                    options = CompareTestFilter.entries.map { it.name to it.label },
-                    selected = testFilterName,
-                    onSelect = { testFilterName = it }
-                )
-            }
-
-            if (visibleTestNames.isEmpty()) {
                 item {
-                    FlatCard {
-                        Text(
-                            text = "İki raporun tüm test sonuçları aynı.",
-                            color = TextMuted,
-                            fontSize = 13.sp
-                        )
-                    }
+                    SectionLabel("Testler (${visibleTestNames.size})")
+                    Spacer(Modifier.height(6.dp))
+                    OptionRow(
+                        label = "Filtre",
+                        options = CompareTestFilter.entries.map { it.name to it.label },
+                        selected = testFilterName,
+                        onSelect = { testFilterName = it }
+                    )
                 }
-            } else {
-                items(visibleTestNames, key = { it }) { testName ->
-                    val a: TestResult? = resMapA[testName]
-                    val b: TestResult? = resMapB[testName]
-                    val differs = a?.status != b?.status
-                    FlatCard(borderColor = if (differs) AccentAmber.copy(alpha = 0.7f) else CardBorder) {
-                        Text(
-                            text = testName,
-                            color = TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            TestSideCell(
-                                slot = "Cihaz A",
-                                result = a,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TestSideCell(
-                                slot = "Cihaz B",
-                                result = b,
-                                modifier = Modifier.weight(1f)
-                            )
+
+                if (visibleTestNames.isEmpty()) {
+                    item {
+                        FlatCard {
+                            Text("Tüm test sonuçları aynı.", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                } else {
+                    items(visibleTestNames, key = { it }) { testName ->
+                        val a: TestResult? = resMapA[testName]
+                        val b: TestResult? = resMapB[testName]
+                        val differs = a?.status != b?.status
+                        FlatCard(borderColor = if (differs) sem.warn.copy(alpha = 0.7f) else null) {
+                            Text(testName, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                TestSideCell(slot = "Cihaz A", result = a, modifier = Modifier.weight(1f))
+                                TestSideCell(slot = "Cihaz B", result = b, modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
-            }
             }
         }
     }
@@ -717,18 +631,19 @@ private fun ReportPickerCard(
     onSelect: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val cs = MaterialTheme.colorScheme
     var expanded by remember { mutableStateOf(false) }
 
     Box(modifier = modifier) {
         Surface(
             onClick = { expanded = true },
-            color = CardBg,
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+            color = cs.surfaceContainerLow,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(10.dp),
+                modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Row(
@@ -737,19 +652,18 @@ private fun ReportPickerCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(slotLabel, color = accent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
-                    Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = TextMuted, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
                 Text(
                     text = selected.inspection.deviceModel,
-                    color = TextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = cs.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${selected.inspection.healthScore}/100, ${formatter.format(Date(selected.inspection.createdAtEpochMs))}",
-                    color = TextMuted,
+                    text = "${selected.inspection.healthScore}/100 · ${formatter.format(Date(selected.inspection.createdAtEpochMs))}",
+                    color = cs.onSurfaceVariant,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1,
@@ -760,8 +674,7 @@ private fun ReportPickerCard(
 
         DropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
-            containerColor = SurfaceElevated
+            onDismissRequest = { expanded = false }
         ) {
             all.forEach { item ->
                 val ins = item.inspection
@@ -770,14 +683,12 @@ private fun ReportPickerCard(
                         Column {
                             Text(
                                 "${ins.deviceModel} (${ins.healthScore}/100)",
-                                color = TextPrimary,
-                                fontSize = 13.sp,
                                 fontWeight = if (ins.id == selected.inspection.id) FontWeight.Bold else FontWeight.Normal
                             )
                             Text(
-                                "${formatter.format(Date(ins.createdAtEpochMs))}, ${item.results.size} test",
-                                color = TextMuted,
-                                fontSize = 11.sp
+                                "${formatter.format(Date(ins.createdAtEpochMs))} · ${item.results.size} test",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
                             )
                         }
                     },
@@ -793,10 +704,12 @@ private fun ReportPickerCard(
 
 @Composable
 private fun CompareHeaderRow(label: String, left: String, right: String) {
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
     Row(modifier = Modifier.fillMaxWidth()) {
-        Text(label, color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Text(left, color = AccentBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-        Text(right, color = AccentGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        Text(label, color = cs.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Text(left, color = cs.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        Text(right, color = sem.pass, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
     }
 }
 
@@ -805,8 +718,8 @@ private fun CompareMetricRow(
     label: String,
     leftValue: String,
     rightValue: String,
-    leftColor: Color = TextPrimary,
-    rightColor: Color = TextPrimary,
+    leftColor: Color = MaterialTheme.colorScheme.onSurface,
+    rightColor: Color = MaterialTheme.colorScheme.onSurface,
     mono: Boolean = false
 ) {
     Row(
@@ -815,9 +728,11 @@ private fun CompareMetricRow(
     ) {
         Text(
             text = label,
-            color = TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.5.sp,
-            modifier = Modifier.weight(0.95f).padding(end = 6.dp)
+            modifier = Modifier
+                .weight(0.95f)
+                .padding(end = 6.dp)
         )
         Text(
             text = leftValue,
@@ -828,7 +743,9 @@ private fun CompareMetricRow(
             textAlign = TextAlign.End,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1.05f).padding(end = 6.dp)
+            modifier = Modifier
+                .weight(1.05f)
+                .padding(end = 6.dp)
         )
         Text(
             text = rightValue,
@@ -849,7 +766,7 @@ private fun MiniScoreBar(score: Int?, barColor: Color, modifier: Modifier = Modi
     Box(
         modifier = modifier
             .height(5.dp)
-            .background(SurfaceElevated, RoundedCornerShape(3.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(3.dp))
     ) {
         if (score != null && score > 0) {
             Box(
@@ -864,14 +781,14 @@ private fun MiniScoreBar(score: Int?, barColor: Color, modifier: Modifier = Modi
 
 @Composable
 private fun TestSideCell(slot: String, result: TestResult?, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
     Surface(
-        color = SurfaceElevated,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, CardBorder),
+        color = cs.surfaceContainerHigh,
+        shape = RoundedCornerShape(10.dp),
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier.padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(
@@ -879,17 +796,17 @@ private fun TestSideCell(slot: String, result: TestResult?, modifier: Modifier =
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(slot, color = TextMuted, fontSize = 10.sp)
+                Text(slot, color = cs.onSurfaceVariant, fontSize = 10.sp)
                 Text(
                     text = result?.status?.label ?: "Yok",
-                    color = if (result != null) statusColorClean(result.status) else TextMuted,
+                    color = if (result != null) statusColorClean(result.status) else cs.onSurfaceVariant,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
             Text(
                 text = result?.measuredValue ?: "Test edilmedi",
-                color = if (result != null) TextPrimary else TextMuted,
+                color = if (result != null) cs.onSurface else cs.onSurfaceVariant,
                 fontSize = 11.sp,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
@@ -898,8 +815,12 @@ private fun TestSideCell(slot: String, result: TestResult?, modifier: Modifier =
     }
 }
 
-private fun scoreColor(score: Int): Color = when {
-    score >= 80 -> AccentGreen
-    score >= 55 -> AccentAmber
-    else -> AccentRed
+@Composable
+private fun scoreColor(score: Int): Color {
+    val sem = LocalSemanticColors.current
+    return when {
+        score >= 80 -> sem.pass
+        score >= 55 -> sem.warn
+        else -> sem.fail
+    }
 }

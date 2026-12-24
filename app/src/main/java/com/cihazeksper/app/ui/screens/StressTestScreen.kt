@@ -56,7 +56,7 @@ import com.cihazeksper.app.hardware.Gpu3DStressRenderer
 import com.cihazeksper.app.hardware.GpuLiveMetrics
 import com.cihazeksper.app.hardware.GpuStressDifficulty
 import com.cihazeksper.app.ui.components.*
-import com.cihazeksper.app.ui.theme.*
+import com.cihazeksper.app.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.*
 import java.util.Locale
 import kotlin.math.abs
@@ -64,6 +64,15 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
+
+private val HudSurface = Color(0xD9111413)
+private val HudBorder = Color(0xFF38423F)
+private val HudText = Color(0xFFE1E6E4)
+private val HudMuted = Color(0xFF9AA7A2)
+private val HudPrimary = Color(0xFF72D5BE)
+private val HudPass = Color(0xFF66D19E)
+private val HudWarn = Color(0xFFF0B45B)
+private val HudFail = Color(0xFFF28B82)
 
 private fun readBatteryTempC(context: Context): Float {
     return runCatching {
@@ -124,21 +133,21 @@ fun StressTestScreen(
     onNextInFlow: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
     val maxCores = remember { Runtime.getRuntime().availableProcessors().coerceIn(1, 16) }
 
-    // Ayarlanabilir test parametreleri
-    var durationSec by rememberSaveable(defaultDurationSec) { mutableIntStateOf(defaultDurationSec) } // 0 = Suresiz
+    var durationSec by rememberSaveable(defaultDurationSec) { mutableIntStateOf(defaultDurationSec) }
     var difficultyName by rememberSaveable { mutableStateOf(GpuStressDifficulty.HIGH.name) }
     val difficulty = remember(difficultyName) { GpuStressDifficulty.valueOf(difficultyName) }
     var cpuCoreTarget by rememberSaveable { mutableIntStateOf(maxCores) }
     var ramTargetMb by rememberSaveable { mutableIntStateOf(64) }
-    var thermalLimitC by rememberSaveable(defaultThermalLimitC) { mutableFloatStateOf(defaultThermalLimitC) } // 0f = Kapali
+    var thermalLimitC by rememberSaveable(defaultThermalLimitC) { mutableFloatStateOf(defaultThermalLimitC) }
 
     var enableGpu by rememberSaveable { mutableStateOf(true) }
     var enableCpu by rememberSaveable { mutableStateOf(true) }
     var enableRam by rememberSaveable { mutableStateOf(true) }
 
-    // Canli durum
     var isRunning by remember { mutableStateOf(false) }
     var showHud by remember { mutableStateOf(true) }
     var elapsedSec by remember { mutableIntStateOf(0) }
@@ -219,15 +228,9 @@ fun StressTestScreen(
         }
 
         val parts = mutableListOf<String>()
-        if (enableGpu) {
-            parts += "GPU ${gpuMetrics.avgFps} FPS, Min ${gpuMetrics.minFps}, ${difficulty.label}"
-        }
-        if (enableCpu) {
-            parts += String.format(Locale.US, "CPU %dK op/s, Kısma %%%.0f", cpuKops, peakThrottle)
-        }
-        if (enableRam) {
-            parts += "RAM $ramBandwidthMbS MB/s, $ramTestedMb MB"
-        }
+        if (enableGpu) parts += "GPU ${gpuMetrics.avgFps} FPS, Min ${gpuMetrics.minFps}, ${difficulty.label}"
+        if (enableCpu) parts += String.format(Locale.US, "CPU %dK op/s, Kısma %%%.0f", cpuKops, peakThrottle)
+        if (enableRam) parts += "RAM $ramBandwidthMbS MB/s, $ramTestedMb MB"
         parts += String.format(Locale.US, "Isı %.1f -> %.1f C", startTempC, endTemp)
         throttlingOnsetTempC?.let { onsetT ->
             parts += String.format(Locale.US, "Kısma başlangıcı %.1f C", onsetT)
@@ -267,22 +270,14 @@ fun StressTestScreen(
         gpuMetrics = GpuLiveMetrics()
         throttlingOnsetSec = null
         throttlingOnsetTempC = null
-        liveSamples = listOf(
-            StressSample(
-                elapsedSec = 0,
-                tempC = initTemp,
-                fps = 0,
-                cpuKops = 0,
-                throttlingPct = 0f
-            )
-        )
+        liveSamples = listOf(StressSample(0, initTemp, 0, 0, 0f))
         showHud = true
         runStartMs = System.currentTimeMillis()
 
         if (thermalLimitC > 0f && initTemp >= thermalLimitC) {
             thermalStopped = true
             finalStatusName = TestStatus.WARN.name
-            val msg = String.format(Locale.US, "Pil sıcaklığı zaten %.1f C (Limit %.0f C)", initTemp, thermalLimitC)
+            val msg = String.format(Locale.US, "Pil sıcaklığı %.1f C (Limit %.0f C)", initTemp, thermalLimitC)
             summaryLine = msg
             onResultRecorded(
                 TestResult(
@@ -300,7 +295,6 @@ fun StressTestScreen(
         stressJob = scope.launch {
             val subJobs = mutableListOf<Job>()
 
-            // 1) Cok cekirdekli CPU surekli yuk ve throttling olcumu
             if (enableCpu) {
                 subJobs += launch(Dispatchers.Default) {
                     val cores = cpuCoreTarget.coerceIn(1, maxCores)
@@ -340,7 +334,6 @@ fun StressTestScreen(
                 }
             }
 
-            // 2) RAM surekli yazma/okuma bant genisligi testi
             if (enableRam) {
                 subJobs += launch(Dispatchers.Default) {
                     val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -349,7 +342,6 @@ fun StressTestScreen(
                     val safeMaxBytes = (memInfo.availMem / 4L).coerceAtLeast(8L * 1024 * 1024)
                     val requestedBytes = ramTargetMb.toLong() * 1024L * 1024L
                     val allocBytes = min(requestedBytes, min(safeMaxBytes, 256L * 1024 * 1024)).toInt()
-                    val allocMb = (allocBytes / (1024 * 1024)).coerceAtLeast(4)
 
                     val buffer = try {
                         ByteArray(allocBytes)
@@ -383,7 +375,6 @@ fun StressTestScreen(
                 }
             }
 
-            // 3) Zamanlayici, zaman serisi kaydi ve termal izleme
             var lastSampleSec = 0
             val baselineFpsSamples = mutableListOf<Int>()
             var gpuBaselineFps = 0f
@@ -454,13 +445,12 @@ fun StressTestScreen(
         finishAndRecord(stoppedByThermal = false, stoppedManually = true)
     }
 
-    // ===== TAM EKRAN 3B STRES MODU =====
     if (isRunning) {
         val lifecycleOwner = LocalLifecycleOwner.current
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (enableGpu) Modifier else Modifier.background(Color(0xFF090C13)))
+                .then(if (enableGpu) Modifier else Modifier.background(Color(0xFF111413)))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -502,65 +492,51 @@ fun StressTestScreen(
                     }
                 }
 
-                AndroidView(
-                    factory = { glView },
-                    modifier = Modifier.fillMaxSize()
-                )
+                AndroidView(factory = { glView }, modifier = Modifier.fillMaxSize())
             } else {
-                // Yalnizca CPU/RAM secildiginde sade tam ekran yuk gostergesi
                 Column(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("CPU / RAM Yük Testi", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "${elapsedSec} sn",
-                        color = AccentBlue,
-                        fontSize = 36.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
+                    Text("CPU / RAM Yük Testi", color = HudText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${elapsedSec} sn", color = HudPrimary, fontSize = 36.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 }
             }
 
             if (showHud) {
-                // Ust seffaf HUD
                 Surface(
-                    color = Color(0xCC0B0E14),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, CardBorder),
+                    color = HudSurface,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, HudBorder),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 14.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        HudStat("FPS", if (enableGpu) "${gpuMetrics.currentFps}" else "-", AccentGreen)
-                        HudStat("Ort / Min", if (enableGpu) "${gpuMetrics.avgFps} / ${gpuMetrics.minFps}" else "-", TextPrimary)
-                        HudStat("Kare", if (enableGpu) String.format(Locale.US, "%.1f ms", gpuMetrics.frameTimeMs) else "-", TextPrimary)
-                        HudStat(
-                            "Üçgen",
-                            if (enableGpu) "${(gpuMetrics.trianglesPerFrame / 1000)}K" else "-",
-                            AccentBlue
-                        )
+                        HudStat("FPS", if (enableGpu) "${gpuMetrics.currentFps}" else "-", HudPass)
+                        HudStat("Ort / Min", if (enableGpu) "${gpuMetrics.avgFps} / ${gpuMetrics.minFps}" else "-", HudText)
+                        HudStat("Kare", if (enableGpu) String.format(Locale.US, "%.1f ms", gpuMetrics.frameTimeMs) else "-", HudText)
+                        HudStat("Üçgen", if (enableGpu) "${(gpuMetrics.trianglesPerFrame / 1000)}K" else "-", HudPrimary)
                         HudStat(
                             "Pil",
                             String.format(Locale.US, "%.1f C", currentTempC),
-                            if (thermalLimitC > 0f && currentTempC >= thermalLimitC - 3f) AccentRed else AccentAmber
+                            if (thermalLimitC > 0f && currentTempC >= thermalLimitC - 3f) HudFail else HudWarn
                         )
                     }
                 }
 
-                // Alt seffaf HUD
                 Surface(
-                    color = Color(0xCC0B0E14),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, CardBorder),
+                    color = HudSurface,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, HudBorder),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
@@ -574,26 +550,28 @@ fun StressTestScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            HudStat("CPU", if (enableCpu) "${cpuKops}K op/s" else "Kapalı", TextPrimary)
+                            HudStat("CPU", if (enableCpu) "${cpuKops}K op/s" else "Kapalı", HudText)
                             HudStat(
-                                "Throttling",
+                                "Kısma",
                                 if (enableCpu) String.format(Locale.US, "%%%.0f", throttlingPct) else "-",
-                                if (throttlingPct >= 25f) AccentAmber else AccentGreen
+                                if (throttlingPct >= 25f) HudWarn else HudPass
                             )
-                            HudStat("RAM", if (enableRam) "$ramBandwidthMbS MB/s" else "Kapalı", TextPrimary)
+                            HudStat("RAM", if (enableRam) "$ramBandwidthMbS MB/s" else "Kapalı", HudText)
                             HudStat(
                                 "Süre",
                                 if (durationSec > 0) "${(durationSec - elapsedSec).coerceAtLeast(0)} sn" else "${elapsedSec} sn",
-                                AccentBlue
+                                HudPrimary
                             )
                         }
 
                         if (durationSec > 0) {
                             LinearProgressIndicator(
                                 progress = { (elapsedSec.toFloat() / durationSec.toFloat()).coerceIn(0f, 1f) },
-                                color = AccentBlue,
-                                trackColor = CardBorder,
-                                modifier = Modifier.fillMaxWidth().height(4.dp)
+                                color = HudPrimary,
+                                trackColor = HudBorder,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
                             )
                         }
 
@@ -611,8 +589,8 @@ fun StressTestScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = gpuMetrics.gpuRenderer.ifBlank { "OpenGL ES 3B (${difficulty.label})" },
-                                color = TextMuted,
+                                text = gpuMetrics.gpuRenderer.ifBlank { "OpenGL ES 3B · ${difficulty.label}" },
+                                color = HudMuted,
                                 fontSize = 11.sp,
                                 maxLines = 1,
                                 modifier = Modifier.weight(1f)
@@ -620,11 +598,11 @@ fun StressTestScreen(
                             Spacer(Modifier.width(12.dp))
                             Button(
                                 onClick = { finishAndRecord(stoppedByThermal = false, stoppedManually = true) },
-                                colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
-                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBA1A1A), contentColor = Color.White),
+                                shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
                             ) {
-                                Text("Durdur", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("Durdur", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             }
                         }
                     }
@@ -634,8 +612,7 @@ fun StressTestScreen(
         return
     }
 
-    // ===== AYARLAR VE SONUC EKRANI =====
-    Scaffold(containerColor = NavyBg) { padding ->
+    Scaffold(containerColor = cs.background) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -646,11 +623,9 @@ fun StressTestScreen(
         ) {
             DiagnosticTopBar(
                 title = "CPU / GPU / RAM Stres",
-                subtitle = "Tam ekran 3B OpenGL ES, çok çekirdek ve bellek yükü",
                 onBack = onBack
             )
 
-            // Son olcum sonuclari (test bitince hemen ustte gorunur)
             finalStatusName?.let { stName ->
                 val status = TestStatus.valueOf(stName)
                 FlatCard(borderColor = statusColorClean(status)) {
@@ -659,15 +634,15 @@ fun StressTestScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Son Ölçüm", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Son Ölçüm", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                         StatusTag(status.label, statusColorClean(status))
                     }
-                    HorizontalDivider(color = CardBorder)
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
                     if (gpuMetrics.gpuRenderer.isNotBlank()) {
-                        KeyValueRow("GPU Birimi", gpuMetrics.gpuRenderer)
+                        KeyValueRow("GPU", gpuMetrics.gpuRenderer)
                     }
                     if (enableGpu && gpuMetrics.avgFps > 0) {
-                        KeyValueRow("GPU Kare Hızı", "${gpuMetrics.avgFps} FPS (Min ${gpuMetrics.minFps})", mono = true)
+                        KeyValueRow("Kare Hızı", "${gpuMetrics.avgFps} FPS (Min ${gpuMetrics.minFps})", mono = true)
                         KeyValueRow("Üçgen / Kare", "${gpuMetrics.trianglesPerFrame}", mono = true)
                     }
                     if (enableCpu && cpuKops > 0) {
@@ -675,7 +650,7 @@ fun StressTestScreen(
                         KeyValueRow(
                             "Termal Kısma",
                             String.format(Locale.US, "%%%.1f", throttlingPct),
-                            valueColor = if (throttlingPct >= 25f) AccentAmber else AccentGreen,
+                            valueColor = if (throttlingPct >= 25f) sem.warn else sem.pass,
                             mono = true
                         )
                     }
@@ -685,23 +660,21 @@ fun StressTestScreen(
                     KeyValueRow(
                         "Pil Sıcaklığı",
                         String.format(Locale.US, "%.1f C -> %.1f C", startTempC, currentTempC),
-                        valueColor = if (thermalStopped) AccentAmber else TextPrimary,
+                        valueColor = if (thermalStopped) sem.warn else cs.onSurface,
                         mono = true
                     )
                     summaryLine?.let {
-                        Text(it, color = TextMuted, fontSize = 11.5.sp)
+                        Text(it, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
 
-            // Zamana bagli Sicaklik <-> FPS / Kisma korelasyon grafigi
             latestTelemetry?.takeIf { it.samples.size >= 2 }?.let { telemetry ->
                 ThermalCorrelationCard(telemetry = telemetry)
             }
 
-            // Aktif yuk secimi
             FlatCard {
-                SectionLabel("Test Bileşenleri")
+                SectionLabel("Bileşenler")
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -712,19 +685,18 @@ fun StressTestScreen(
                 }
             }
 
-            // Yapilandirma secenekleri
             FlatCard {
-                SectionLabel("Yapılandırma")
+                SectionLabel("Ayarlar")
 
                 OptionRow(
-                    label = "Test Süresi",
+                    label = "Süre",
                     options = listOf(15 to "15 sn", 30 to "30 sn", 60 to "60 sn", 120 to "120 sn", 0 to "Süresiz"),
                     selected = durationSec,
                     onSelect = { durationSec = it }
                 )
 
                 OptionRow(
-                    label = "3B Sahne Yoğunluğu (Torus, Küre, Dalga, Shader)",
+                    label = "3B Sahne Yoğunluğu",
                     options = GpuStressDifficulty.entries.map { it.name to it.label },
                     selected = difficultyName,
                     enabled = enableGpu,
@@ -739,7 +711,7 @@ fun StressTestScreen(
                 }.distinctBy { it.first }
 
                 OptionRow(
-                    label = "CPU Çekirdek Sayısı",
+                    label = "CPU Çekirdekleri",
                     options = coreOptions,
                     selected = cpuCoreTarget.coerceAtMost(maxCores),
                     enabled = enableCpu,
@@ -747,7 +719,7 @@ fun StressTestScreen(
                 )
 
                 OptionRow(
-                    label = "RAM Blok Boyutu",
+                    label = "RAM Bloğu",
                     options = listOf(32 to "32 MB", 64 to "64 MB", 128 to "128 MB", 256 to "256 MB"),
                     selected = ramTargetMb,
                     enabled = enableRam,
@@ -755,7 +727,7 @@ fun StressTestScreen(
                 )
 
                 OptionRow(
-                    label = "Termal Güvenlik Limiti",
+                    label = "Termal Limit",
                     options = listOf(42f to "42 C", 45f to "45 C", 48f to "48 C", 0f to "Kapalı"),
                     selected = thermalLimitC,
                     onSelect = { thermalLimitC = it }
@@ -765,26 +737,23 @@ fun StressTestScreen(
             Button(
                 onClick = { startStress() },
                 enabled = enableGpu || enableCpu || enableRam,
-                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
             ) {
-                Text(
-                    text = if (finalStatusName != null) "Tam Ekran Testi Tekrarla" else "Tam Ekran Stres Testini Başlat",
-                    color = Color.White,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp
-                )
+                Text(if (finalStatusName != null) "Testi Tekrarla" else "Tam Ekran Stres Testini Başlat")
             }
 
             if (onNextInFlow != null) {
                 OutlinedButton(
                     onClick = onNextInFlow,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, CardBorder),
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
                 ) {
-                    Text("Sonraki Test: Depolama", color = TextPrimary, fontSize = 13.sp)
+                    Text("Sonraki: Depolama")
                 }
             }
         }
@@ -798,19 +767,20 @@ private fun TogglePill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
-        color = if (checked) AccentBlue.copy(alpha = 0.18f) else SurfaceElevated,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, if (checked) AccentBlue else CardBorder),
-        modifier = modifier.height(38.dp)
+        color = if (checked) cs.primaryContainer else cs.surfaceContainerHigh,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, if (checked) cs.primary else cs.outlineVariant.copy(alpha = 0.6f)),
+        modifier = modifier.height(40.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = label,
-                color = if (checked) AccentBlue else TextMuted,
+                color = if (checked) cs.onPrimaryContainer else cs.onSurfaceVariant,
                 fontSize = 13.sp,
-                fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal
+                fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium
             )
         }
     }
@@ -819,7 +789,7 @@ private fun TogglePill(
 @Composable
 private fun HudStat(label: String, value: String, valueColor: Color) {
     Column(horizontalAlignment = Alignment.Start) {
-        Text(label, color = TextMuted, fontSize = 10.sp)
+        Text(label, color = HudMuted, fontSize = 10.sp)
         Text(value, color = valueColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
     }
 }
@@ -865,13 +835,13 @@ private fun HudMiniCorrelationSparkline(
         if (startedPerf) {
             drawPath(
                 path = perfPath,
-                color = AccentBlue,
+                color = HudPrimary,
                 style = Stroke(width = 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
         }
         drawPath(
             path = tempPath,
-            color = AccentAmber,
+            color = HudWarn,
             style = Stroke(width = 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
         if (onsetSec != null) {
@@ -879,7 +849,7 @@ private fun HudMiniCorrelationSparkline(
             if (onsetIdx >= 0) {
                 val ox = onsetIdx * stepX
                 drawLine(
-                    color = AccentRed,
+                    color = HudFail,
                     start = Offset(ox, 0f),
                     end = Offset(ox, size.height),
                     strokeWidth = 2f,
@@ -892,6 +862,8 @@ private fun HudMiniCorrelationSparkline(
 
 @Composable
 private fun ThermalCorrelationCard(telemetry: StressTelemetrySummary) {
+    val cs = MaterialTheme.colorScheme
+    val sem = LocalSemanticColors.current
     val samples = telemetry.samples
     val useFps = telemetry.gpuEnabled && samples.any { it.fps > 0 }
     val perfLabel = if (useFps) "FPS" else "CPU K op/s"
@@ -912,9 +884,14 @@ private fun ThermalCorrelationCard(telemetry: StressTelemetrySummary) {
     } else {
         "Kısma gözlenmedi"
     }
-    val onsetColor = if (telemetry.throttlingOnsetTempC != null) AccentAmber else AccentGreen
+    val onsetColor = if (telemetry.throttlingOnsetTempC != null) sem.warn else sem.pass
 
-    FlatCard(borderColor = if (telemetry.throttlingOnsetTempC != null) AccentAmber.copy(alpha = 0.7f) else CardBorder) {
+    val perfCol = cs.primary
+    val tempCol = sem.warn
+    val throttleCol = sem.fail
+    val gridCol = cs.outlineVariant.copy(alpha = 0.65f)
+
+    FlatCard(borderColor = if (telemetry.throttlingOnsetTempC != null) sem.warn.copy(alpha = 0.7f) else null) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -923,37 +900,35 @@ private fun ThermalCorrelationCard(telemetry: StressTelemetrySummary) {
             SectionLabel("Sıcaklık ve Kısma Eğrisi")
             Text(
                 text = "${samples.size} örnek",
-                color = TextMuted,
+                color = cs.onSurfaceVariant,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace
             )
         }
 
-        // Aciklama satiri
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ChartLegendItem(color = AccentAmber, label = "Sıcaklık °C")
-            ChartLegendItem(color = AccentBlue, label = perfLabel)
-            ChartLegendItem(color = AccentRed, label = "Kısma %")
+            ChartLegendItem(color = tempCol, label = "Sıcaklık °C")
+            ChartLegendItem(color = perfCol, label = perfLabel)
+            ChartLegendItem(color = throttleCol, label = "Kısma %")
         }
 
-        // Eksen ust sinirlari
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 text = if (useFps) "${maxPerf.toInt()} FPS" else "${maxPerf.toInt()}K",
-                color = AccentBlue,
+                color = perfCol,
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace
             )
             Text(
                 text = String.format(Locale.US, "%.1f C", maxTemp),
-                color = AccentAmber,
+                color = tempCol,
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace
             )
@@ -963,33 +938,26 @@ private fun ThermalCorrelationCard(telemetry: StressTelemetrySummary) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(148.dp)
-                .background(SurfaceElevated, RoundedCornerShape(8.dp))
+                .background(cs.surfaceContainerHigh, RoundedCornerShape(10.dp))
                 .padding(horizontal = 8.dp, vertical = 10.dp)
         ) {
             val w = size.width
             val h = size.height
 
-            // Yatay kilavuz cizgileri
             for (g in 0..3) {
                 val gy = h * (g / 3f)
-                drawLine(
-                    color = CardBorder.copy(alpha = 0.65f),
-                    start = Offset(0f, gy),
-                    end = Offset(w, gy),
-                    strokeWidth = 1f
-                )
+                drawLine(color = gridCol, start = Offset(0f, gy), end = Offset(w, gy), strokeWidth = 1f)
             }
 
             fun xAt(sec: Int): Float = (sec.toFloat() / maxSec.toFloat()).coerceIn(0f, 1f) * w
 
-            // Kisma yuzdesi dolgu cubuklari (arka planda)
             val barW = (w / samples.size.coerceAtLeast(1)).coerceIn(3f, 14f)
             samples.forEach { s ->
                 if (s.throttlingPct > 0f) {
                     val bx = xAt(s.elapsedSec)
                     val bh = ((s.throttlingPct / 100f).coerceIn(0f, 1f)) * h
                     drawLine(
-                        color = AccentRed.copy(alpha = 0.28f),
+                        color = throttleCol.copy(alpha = 0.28f),
                         start = Offset(bx, h),
                         end = Offset(bx, h - bh),
                         strokeWidth = barW
@@ -997,7 +965,6 @@ private fun ThermalCorrelationCard(telemetry: StressTelemetrySummary) {
                 }
             }
 
-            // Performans (FPS veya CPU) egrisi
             val perfPath = Path()
             var perfStarted = false
             var lastPerfPoint: Offset? = null
@@ -1018,15 +985,12 @@ private fun ThermalCorrelationCard(telemetry: StressTelemetrySummary) {
             if (perfStarted) {
                 drawPath(
                     path = perfPath,
-                    color = AccentBlue,
+                    color = perfCol,
                     style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
-                lastPerfPoint?.let { pt ->
-                    drawCircle(color = AccentBlue, radius = 5f, center = pt)
-                }
+                lastPerfPoint?.let { pt -> drawCircle(color = perfCol, radius = 5f, center = pt) }
             }
 
-            // Sicaklik egrisi
             val tempPath = Path()
             var lastTempPoint: Offset? = null
             samples.forEachIndexed { idx, s ->
@@ -1037,68 +1001,59 @@ private fun ThermalCorrelationCard(telemetry: StressTelemetrySummary) {
             }
             drawPath(
                 path = tempPath,
-                color = AccentAmber,
+                color = tempCol,
                 style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
-            lastTempPoint?.let { pt ->
-                drawCircle(color = AccentAmber, radius = 5f, center = pt)
-            }
+            lastTempPoint?.let { pt -> drawCircle(color = tempCol, radius = 5f, center = pt) }
 
-            // Kisma baslangic dikey isareti
             val oSec = telemetry.throttlingOnsetSec
             val oTemp = telemetry.throttlingOnsetTempC
             if (oSec != null && oTemp != null) {
                 val ox = xAt(oSec)
                 val oy = h - (((oTemp - minTemp) / tempSpan).coerceIn(0f, 1f) * h)
                 drawLine(
-                    color = AccentRed,
+                    color = throttleCol,
                     start = Offset(ox, 0f),
                     end = Offset(ox, h),
                     strokeWidth = 2.5f,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
                 )
-                drawCircle(color = AccentRed, radius = 7f, center = Offset(ox, oy))
+                drawCircle(color = throttleCol, radius = 7f, center = Offset(ox, oy))
                 drawCircle(color = Color.White, radius = 3f, center = Offset(ox, oy))
             }
         }
 
-        // Eksen alt sinirlari ve zaman araligi
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 text = if (useFps) "${minPerf.toInt()} FPS · 0 sn" else "${minPerf.toInt()}K · 0 sn",
-                color = TextMuted,
+                color = cs.onSurfaceVariant,
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace
             )
-            Text(
-                text = "${maxSec / 2} sn",
-                color = TextMuted,
-                fontSize = 10.sp,
-                fontFamily = FontFamily.Monospace
-            )
+            Text("${maxSec / 2} sn", color = cs.onSurfaceVariant, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
             Text(
                 text = String.format(Locale.US, "%d sn · %.1f C", maxSec, minTemp),
-                color = TextMuted,
+                color = cs.onSurfaceVariant,
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace
             )
         }
 
-        HorizontalDivider(color = CardBorder)
+        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
         KeyValueRow("Kısma Başlangıcı", onsetLabel, onsetColor, mono = true)
         KeyValueRow(
             "Tepe Sıcaklık / Artış",
             String.format(Locale.US, "%.1f C (+%.1f C)", telemetry.peakTempC, (telemetry.peakTempC - telemetry.startTempC).coerceAtLeast(0f)),
-            if (telemetry.peakTempC >= 43f) AccentAmber else TextPrimary,
+            if (telemetry.peakTempC >= 43f) sem.warn else cs.onSurface,
             mono = true
         )
         KeyValueRow(
             "Tepe Kısma",
             String.format(Locale.US, "%%%.1f", telemetry.peakThrottlingPct),
-            if (telemetry.peakThrottlingPct >= 20f) AccentAmber else AccentGreen,
+            if (telemetry.peakThrottlingPct >= 20f) sem.warn else sem.pass,
             mono = true
         )
     }
@@ -1111,6 +1066,6 @@ private fun ChartLegendItem(color: Color, label: String) {
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Box(modifier = Modifier.size(8.dp).background(color, CircleShape))
-        Text(label, color = TextMuted, fontSize = 11.sp)
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
     }
 }
